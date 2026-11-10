@@ -228,3 +228,17 @@ test('persistence failure prevents regen from mutating an original or sending a 
   assert.throws(()=>sync.beginRegeneration(original),/full/);
   assert.equal(original.history.at(-1).content,'old');assert.equal(remote.calls.length,0);
 });
+
+test('appending a message preserves a legacy image preview and its CAS base', async () => {
+  const remote = server();
+  const legacy = record(['旧图片']);
+  legacy.history[0].imagePreviews = [{type:'image', mimeType:'image/png', dataUrl:'data:image/png;base64,iVBORw0KGgo='}];
+  remote.rows = [copy(legacy)];
+  const sync = device(remote);
+  const next = copy(legacy);
+  next.history.push({role:'user', content:'新文字'});
+  await sync.save(() => [next]);
+  assert.deepEqual(remote.calls[0].p_upserts[0].expected_record, legacy);
+  assert.deepEqual(remote.rows[0].history[0], legacy.history[0]);
+  assert.equal(remote.rows[0].history[1].content, '新文字');
+});
