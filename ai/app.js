@@ -840,6 +840,7 @@ item.style.borderRadius = "12px";
 // 统一接口与各 Provider 通信；DeepSeek 现有逻辑保持不变，只有新增的 Sunland
 // 分支会用到这个 registry。
 import { createProviderRegistry } from './providers/registry.js';
+import { installAnnouncementReminders } from './announcement-reminders.js';
 import { classifyAiResponseError } from './ai-request-errors.js';
 import { parseRemaining, readUsage, usageDate, watchUsage } from './usage.js';
 import {
@@ -1247,6 +1248,7 @@ function setSession(identity) {
     ? { userId, identity, user: identity.user }
     : null;
   window.session = session;
+  window.SunlandAnnouncements?.sessionChanged();
   window.SunlandProPayment?.setIdentity(userId, getVerifiedToken(identity));
   if (previousUserId && previousUserId !== userId) {
     stopProActivationPolling?.();
@@ -2606,6 +2608,7 @@ function updateRequestUiState() {
   controller = visibleRequest?.controller ?? null;
   isStreaming = visibleRequest?.providerId === "deepseek";
   input.readOnly = sendingLock;
+  window.SunlandAnnouncements?.activityChanged();
   document.body.classList.toggle("thinking-mode", sendingLock);
   sendBtn.innerText = sendingLock ? "■" : "↑";
   sendBtn.setAttribute("aria-label", uiText(sendingLock ? "停止当前对话生成" : "发送消息"));
@@ -4474,6 +4477,18 @@ if (await holdForMaintenanceIfEnabled()) {
   await new Promise(() => {});
 }
 await Promise.resolve();
+window.SunlandAnnouncements = installAnnouncementReminders({
+  getCredential() {
+    const identity = getCurrentVerifiedIdentity();
+    const token = getVerifiedToken(identity);
+    return token ? { token, userId: getVerifiedUserId(identity) } : null;
+  },
+  isBusy() {
+    return accountBanned || requestCoordinator.size > 0 || isLoadingHistory ||
+      (document.activeElement === input && Boolean(input.value.trim())) ||
+      Boolean(document.querySelector('body[aria-busy="true"], #loadingBar.active, .modal.active, [role="alertdialog"], #modelMenu.show, #userMenu.show'));
+  },
+});
 document.getElementById("settingsBtn")?.addEventListener("click", () => {
   try {
     window.history.replaceState({

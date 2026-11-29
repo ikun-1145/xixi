@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
-<script defer src="p/js/site-i18n-extra.js?v=20261124-history-sync"></script>
+<script defer src="p/js/site-i18n-extra.js?v=20261124-history-sync-announcements"></script>
 <script defer src="p/js/site-i18n.js?v=20261124-history-sync"></script>
 
 <title>Sunland AI · Beta</title>
@@ -187,6 +187,7 @@ html.night .app-loading-spinner {
 </style>
 <link rel="stylesheet" href="ai/frost-tokens.css?v=5">
 <link rel="stylesheet" href="ai/frost-chat.css?v=8">
+<link rel="stylesheet" href="ai/announcement-reminders.css">
 
 <!-- CSP for GeeTest -->
 <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:;
@@ -263,6 +264,7 @@ child-src *;
     <div class="user-menu" id="userMenu">
       <div class="email" id="userEmail">未登录</div>
       <button type="button" id="settingsBtn">设置</button>
+      <button type="button" id="announcementsMenuBtn" onclick="location.href='announcements.html?from=chat'"><span>公告</span><span class="announcement-badge" data-announcement-badge data-site-i18n-ignore hidden></span></button>
       <button type="button" class="logout" id="logoutBtn">退出登录</button>
     </div>
   </div>
@@ -684,7 +686,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=20261124-frost-glass-2";
+  appScript.src = "ai/app.js?v=20261124-frost-glass-2-announcements";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });

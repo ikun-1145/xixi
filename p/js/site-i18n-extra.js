@@ -6,6 +6,15 @@
   "use strict";
 
   const generatedCatalog = {
+  "未读": {"zh-Hant":"未讀","en":"Unread","ja":"未読","ko":"읽지 않음","es":"Sin leer"},
+  "已读": {"zh-Hant":"已讀","en":"Read","ja":"既読","ko":"읽음","es":"Leído"},
+  "全部标为已读": {"zh-Hant":"全部標為已讀","en":"Mark all as read","ja":"すべて既読にする","ko":"모두 읽음으로 표시","es":"Marcar todo como leído"},
+  "查看详情": {"zh-Hant":"查看詳情","en":"View details","ja":"詳細を見る","ko":"자세히 보기","es":"Ver detalles"},
+  "稍后查看": {"zh-Hant":"稍後查看","en":"View later","ja":"あとで見る","ko":"나중에 보기","es":"Ver más tarde"},
+  "我已知晓": {"zh-Hant":"我已知悉","en":"Acknowledge","ja":"確認しました","ko":"확인했어요","es":"Entendido"},
+  "返回对话": {"zh-Hant":"返回對話","en":"Back to chat","ja":"会話に戻る","ko":"대화로 돌아가기","es":"Volver al chat"},
+  "关闭公告提醒": {"zh-Hant":"關閉公告提醒","en":"Dismiss announcement","ja":"お知らせを閉じる","ko":"공지 알림 닫기","es":"Cerrar aviso"},
+  "公告状态同步失败，请重试。": {"zh-Hant":"公告狀態同步失敗，請重試。","en":"Announcement status could not sync. Try again.","ja":"お知らせの状態を同期できませんでした。再試行してください。","ko":"공지 상태를 동기화할 수 없습니다. 다시 시도해 주세요.","es":"No se pudo sincronizar el estado del aviso. Inténtalo de nuevo."},
   "检查后继续": {"zh-Hant":"檢查後繼續","en":"Continue after checking","ja":"確認後に続行","ko":"확인 후 계속","es":"Continuar tras comprobar"},
   "请先核实上次短信和登录结果。继续后可再次请求验证码，服务端仍会限制重复发送。确定已核实吗？": {"zh-Hant":"請先核實上次簡訊和登入結果。繼續後可再次要求驗證碼，伺服器仍會限制重複傳送。確定已核實嗎？","en":"Check the previous SMS and sign-in result first. Continuing allows another code request; server-side restrictions still apply. Have you checked?","ja":"前回のSMSとログイン結果を確認してください。続行すると再度コードを要求できますが、サーバーの制限は引き続き適用されます。確認しましたか？","ko":"이전 SMS와 로그인 결과를 먼저 확인하세요. 계속하면 인증번호를 다시 요청할 수 있으며 서버 제한은 유지됩니다. 확인했나요?","es":"Comprueba primero el SMS anterior y el resultado del acceso. Al continuar podrás solicitar otro código; las restricciones del servidor siguen vigentes. ¿Lo has comprobado?"},
   "暂未开放手机号新用户注册": {"zh-Hant":"暫未開放手機號碼新用戶註冊","en":"New phone registrations are not available yet","ja":"電話番号による新規登録はまだ利用できません","ko":"전화번호 신규 가입은 아직 지원되지 않습니다","es":"El registro con teléfono aún no está disponible"},
