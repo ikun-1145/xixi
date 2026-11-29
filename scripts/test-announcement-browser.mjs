@@ -264,8 +264,17 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
   const page = await context.newPage();
   const errors = [];
   const realtimeEvents = [];
+  const announcementJoins = [];
   if (live?.realtime) page.on("websocket", socket => {
     if (!new URL(socket.url()).pathname.endsWith("/realtime/v1/websocket")) return;
+    socket.on("framesent", ({ payload }) => {
+      const frame = JSON.parse(payload.toString());
+      const [topic, event, body] = Array.isArray(frame) ? frame.slice(2) : [frame.topic, frame.event, frame.payload];
+      if (topic !== "realtime:sunland-announcements" || event !== "phx_join") return;
+      const auth = !body.access_token ? "missing JWT" :
+        account && body.access_token === dbToken(account) ? "expected account JWT" : "unexpected JWT";
+      announcementJoins.push(auth);
+    });
     socket.on("framereceived", ({ payload }) => {
       const frame = JSON.parse(payload.toString());
       const [event, body] = Array.isArray(frame) ? frame.slice(3) : [frame.event, frame.payload];
@@ -283,7 +292,7 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
     document.documentElement.classList.toggle("dark", dark);
     if (document.body.classList.contains("frost-chat")) document.body.classList.toggle("night", dark);
   }, dark);
-  return { context, page, errors, realtimeEvents };
+  return { context, page, errors, realtimeEvents, announcementJoins };
 }
 
 async function screenshot(page, name) {
@@ -370,9 +379,14 @@ async function liveBrowser() {
     assert.equal(await proList.page.getByText(ios.title).count(), 0);
     if (live.realtime) {
       await until(() => [free, proList].every(view => view.realtimeEvents.includes("subscribed")));
+      for (const [account, view] of [["free", free], ["pro", proList]]) {
+        assert.equal(view.announcementJoins[0], "expected account JWT", `${account} first announcement phx_join`);
+        console.log(`通过 ${account} 首个公告 phx_join 携带对应账号 JWT`);
+      }
       const sharedCard = view => view.page.locator("article.notice").filter({ hasText: shared.title });
       await sharedCard(proList).locator(".notice-unread").waitFor();
       await sharedCard(free).locator(".notice-unread").waitFor();
+      const beforeRead = proList.realtimeEvents.length;
       const read = await fetch(live.workerUrl + "/v1/announcements/inbox?platform=ios", {
         method: "POST",
         headers: { Authorization: "Bearer " + live.pro.token, "Content-Type": "application/json" },
@@ -380,7 +394,7 @@ async function liveBrowser() {
       });
       assert.equal(read.status, 200);
       assert.equal((await read.json()).applied, true);
-      await until(() => proList.realtimeEvents.includes("announcement_state_revision"));
+      await until(() => proList.realtimeEvents.slice(beforeRead).includes("announcement_state_revision"));
       await sharedCard(proList).locator(".notice-state:not(.notice-unread)").waitFor();
       assert.equal(await sharedCard(free).locator(".notice-unread").count(), 1);
     }
@@ -390,12 +404,13 @@ async function liveBrowser() {
     if (live.realtime) {
       await until(() => [free, proList].every(view => view.realtimeEvents.includes("announcement_revision")));
       assert.ok(!free.realtimeEvents.includes("announcement_state_revision"));
+      assert.deepEqual(anonymous.announcementJoins, []);
       assert.deepEqual(anonymous.realtimeEvents, []);
     }
     assert.ok(state.responses.some(response => response.action === "shown" && response.status === 200));
     assert.deepEqual([anonymous, free, pro, proList].flatMap(view => view.errors), []);
     console.log("通过 实际浏览器 → 隔离 Worker：匿名/免费/Pro 详情权限、Web/iOS 投放、真实展示、确认与统计，" +
-      (live.realtime ? "通过真实 Realtime 撤回刷新" : "通过前台刷新验证撤回"));
+      (live.realtime ? "通过真实 Realtime 跨端已读、撤回刷新和账号隔离" : "通过前台刷新验证撤回"));
   } finally {
     await Promise.allSettled(contexts.map(context => context.close()));
     await Promise.allSettled(ids.map(id => admin("/" + id + "/unpublish", "POST", {})));

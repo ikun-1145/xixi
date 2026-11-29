@@ -111,6 +111,9 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
         : null;
       if (!await currentDatabaseToken() || !current(captured) || connecting !== attempt) return;
       const client = createDataClient(currentDatabaseToken);
+      // The SDK builds the first join payload synchronously, before implicit auth completes.
+      await client.realtime.setAuth();
+      if (!current(captured) || connecting !== attempt) return;
       const invalidate = () => {
         if (current(captured)) void refresh(true);
       };
