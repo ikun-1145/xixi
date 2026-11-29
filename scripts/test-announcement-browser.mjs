@@ -263,6 +263,18 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
   });
   const page = await context.newPage();
   const errors = [];
+  const realtimeEvents = [];
+  if (live?.realtime) page.on("websocket", socket => {
+    if (!new URL(socket.url()).pathname.endsWith("/realtime/v1/websocket")) return;
+    socket.on("framereceived", ({ payload }) => {
+      const frame = JSON.parse(payload.toString());
+      const [event, body] = Array.isArray(frame) ? frame.slice(3) : [frame.event, frame.payload];
+      if (event === "postgres_changes") realtimeEvents.push(body.data.table);
+      if (event === "system" && body.extension === "postgres_changes" && body.status === "ok") {
+        realtimeEvents.push("subscribed");
+      }
+    });
+  });
   page.on("pageerror", error => errors.push(error.stack || error.message));
   await page.goto(origin + route);
   if (route.startsWith("/ai.html")) await page.waitForFunction(() => document.documentElement.classList.contains("app-ready"));
@@ -271,7 +283,7 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
     document.documentElement.classList.toggle("dark", dark);
     if (document.body.classList.contains("frost-chat")) document.body.classList.toggle("night", dark);
   }, dark);
-  return { context, page, errors };
+  return { context, page, errors, realtimeEvents };
 }
 
 async function screenshot(page, name) {
@@ -356,9 +368,30 @@ async function liveBrowser() {
     const proList = await open({ account: other, route: "/announcements.html?id=" + targeted.id });
     await proList.page.getByText(targeted.title).waitFor();
     assert.equal(await proList.page.getByText(ios.title).count(), 0);
+    if (live.realtime) {
+      await until(() => [free, proList].every(view => view.realtimeEvents.includes("subscribed")));
+      const sharedCard = view => view.page.locator("article.notice").filter({ hasText: shared.title });
+      await sharedCard(proList).locator(".notice-unread").waitFor();
+      await sharedCard(free).locator(".notice-unread").waitFor();
+      const read = await fetch(live.workerUrl + "/v1/announcements/inbox?platform=ios", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + live.pro.token, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "read", id: shared.id, version: shared.version }),
+      });
+      assert.equal(read.status, 200);
+      assert.equal((await read.json()).applied, true);
+      await until(() => proList.realtimeEvents.includes("announcement_state_revision"));
+      await sharedCard(proList).locator(".notice-state:not(.notice-unread)").waitFor();
+      assert.equal(await sharedCard(free).locator(".notice-unread").count(), 1);
+    }
     await admin("/" + targeted.id + "/unpublish", "POST", {});
     if (!live.realtime) await proList.page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await proList.page.getByText(targeted.title).waitFor({ state: "hidden" });
+    if (live.realtime) {
+      await until(() => [free, proList].every(view => view.realtimeEvents.includes("announcement_revision")));
+      assert.ok(!free.realtimeEvents.includes("announcement_state_revision"));
+      assert.deepEqual(anonymous.realtimeEvents, []);
+    }
     assert.ok(state.responses.some(response => response.action === "shown" && response.status === 200));
     assert.deepEqual([anonymous, free, pro, proList].flatMap(view => view.errors), []);
     console.log("通过 实际浏览器 → 隔离 Worker：匿名/免费/Pro 详情权限、Web/iOS 投放、真实展示、确认与统计，" +
