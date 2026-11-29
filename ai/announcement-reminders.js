@@ -95,7 +95,8 @@ export function installAnnouncementReminders({ getCredential, isBusy }) {
   let closeTimer;
   let typingTimer;
   let isCurrent = true;
-  const tried = new Set();
+  const presented = new Set();
+  const pendingReceipts = new Map();
   const pendingConfirms = new Map();
   const listenerController = new AbortController();
   const listener = { signal: listenerController.signal };
@@ -103,25 +104,30 @@ export function installAnnouncementReminders({ getCredential, isBusy }) {
   const inbox = createAnnouncementInbox({
     getCredential,
     allowPublic: false,
-    preserveForSameUser: true,
     onChange(next, failed) {
       const userId = getCredential()?.userId;
       if (userId !== owner) {
         owner = userId;
-        tried.clear();
+        presented.clear();
         granted = null;
+        for (const receipt of pendingReceipts.values()) clearTimeout(receipt.retry);
+        pendingReceipts.clear();
         pendingConfirms.clear();
         removeActive(true);
       }
       snapshot = next;
       if (next) {
         const available = new Set(next.items.map(announcementKey));
-        for (const key of tried) if (!available.has(key)) tried.delete(key);
+        for (const key of presented) if (!available.has(key)) presented.delete(key);
       }
       ready = Boolean(next?.personal && !failed);
       updateAnnouncementBadge(next?.unreadCount ?? 0);
+      if (!next?.personal) granted = null;
       if (active && !visibleItem(active.item)) removeActive(true);
-      if (ready) void flushConfirmations();
+      if (ready) {
+        void flushConfirmations();
+        for (const [key, receipt] of pendingReceipts) void sendReceipt(key, receipt);
+      }
       reevaluate();
     },
   });
@@ -142,6 +148,8 @@ export function installAnnouncementReminders({ getCredential, isBusy }) {
   function removeActive(immediate = false) {
     if (!active) return;
     clearTimeout(active.stop);
+    clearTimeout(active.leaseTimer);
+    cancelAnimationFrame(active.paint);
     if (!immediate) {
       if (active.node.classList.contains("announcement-leaving")) return;
       active.node.classList.add("announcement-leaving");
@@ -174,17 +182,77 @@ export function installAnnouncementReminders({ getCredential, isBusy }) {
     }
   }
 
-  function display(item) {
+  async function sendReceipt(key, receipt) {
+    if (!isCurrent || !ready || receipt.sending || pendingReceipts.get(key) !== receipt) return;
+    const current = snapshot.items.find(item => announcementKey(item) === key);
+    if (!current || current.displayedAt || inbox.remaining(receipt.leaseUntil) <= 0) {
+      pendingReceipts.delete(key);
+      if (current?.displayedAt && active === receipt.view) clearTimeout(active.leaseTimer);
+      return;
+    }
+    const credential = getCredential();
+    clearTimeout(receipt.retry);
+    receipt.sending = true;
+    try {
+      const applied = await inbox.act("shown", current, receipt.claimId);
+      if (applied && active === receipt.view) clearTimeout(active.leaseTimer);
+      if (credential?.token === getCredential()?.token && ready && pendingReceipts.get(key) === receipt) {
+        pendingReceipts.delete(key);
+      }
+    } catch (error) {
+      if (![401, 403, 429].includes(error.status) && error.status < 500 && pendingReceipts.get(key) === receipt) {
+        pendingReceipts.delete(key);
+      }
+    } finally {
+      receipt.sending = false;
+      if (pendingReceipts.get(key) === receipt) {
+        receipt.retry = setTimeout(() => void sendReceipt(key, receipt), receipt.retryDelay);
+        receipt.retryDelay = Math.min(receipt.retryDelay * 2, 5000);
+      }
+    }
+  }
+
+  function display(item, grant) {
+    const key = announcementKey(item);
     const dismiss = () => removeActive();
     const acknowledge = () => {
-      const key = announcementKey(item);
       pendingConfirms.set(key, { key, item, userId: owner });
       dismiss();
       void flushConfirmations();
     };
     const node = reminderView(item, dismiss, acknowledge);
-    active = { item, node, stop: null };
-    if (item.mode === "banner") active.stop = setTimeout(dismiss, 5000);
+    const view = { item, node };
+    active = view;
+    if (item.mode === "banner") view.stop = setTimeout(dismiss, 5000);
+    function stillVisible() {
+      return active === view && ready && !document.hidden && node.isConnected
+        && !node.classList.contains("announcement-leaving") && node.getClientRects().length > 0
+        && grant.credential.token === getCredential()?.token
+        && grant.credential.userId === getCredential()?.userId
+        && inbox.remaining(grant.leaseUntil) > 0 && Boolean(visibleItem(item));
+    }
+
+    function reportDisplay() {
+      if (!stillVisible() || presented.has(key)) return;
+      presented.add(key);
+      const receipt = { view, claimId: grant.claimId, leaseUntil: grant.leaseUntil, retryDelay: 600 };
+      pendingReceipts.set(key, receipt);
+      void sendReceipt(key, receipt);
+    }
+
+    // A trusted action also establishes that the user could interact with this view.
+    node.addEventListener("click", event => {
+      if (event.isTrusted) reportDisplay();
+    }, { capture: true });
+    // The first frame can lay out the new DOM. The next frame is after a paint opportunity.
+    view.paint = requestAnimationFrame(() => {
+      view.paint = requestAnimationFrame(reportDisplay);
+    });
+    view.leaseTimer = setTimeout(() => {
+      if (active !== view) return;
+      removeActive(true);
+      void inbox.refresh(true);
+    }, Math.max(0, inbox.remaining(grant.leaseUntil)));
   }
 
   function reevaluate() {
@@ -192,37 +260,48 @@ export function installAnnouncementReminders({ getCredential, isBusy }) {
     if (isCurrent) wake = setTimeout(runQueue, 0);
   }
 
+  function needsClaim(candidate) {
+    if (candidate.mode === "dot" || candidate.readAt || candidate.displayedAt || inbox.expired(candidate)
+        || presented.has(announcementKey(candidate))) return false;
+    if (candidate.leaseUntil) return inbox.remaining(candidate.leaseUntil) <= 0;
+    return !(candidate.claimedAt || candidate.shownAt);
+  }
+
   async function runQueue() {
     if (active || claiming || !ready || document.hidden || navigator.onLine === false) return;
     if (!eligible()) {
-      if (granted || snapshot.items.some(item => item.mode !== "dot" && !item.readAt && !item.shownAt)) {
-        wake = setTimeout(runQueue, 800);
-      }
+      if (granted || snapshot.items.some(needsClaim)) wake = setTimeout(runQueue, 800);
       return;
     }
     if (granted) {
-      const item = visibleItem(granted);
+      const grant = granted;
+      const item = visibleItem(grant.item);
       granted = null;
-      if (item) {
-        display(item);
+      if (item && grant.credential.token === getCredential()?.token
+          && inbox.remaining(grant.leaseUntil) > 0) {
+        display(item, grant);
         return;
       }
+      void inbox.refresh(true);
+      return;
     }
-    const item = snapshot.items.filter(candidate => candidate.mode !== "dot"
-      && !candidate.readAt && !candidate.shownAt && !inbox.expired(candidate)
-      && !tried.has(announcementKey(candidate)))
-      .sort((a, b) => b.priority - a.priority)[0];
+    const item = snapshot.items.filter(needsClaim).sort((a, b) => b.priority - a.priority)[0];
     if (!item) return;
-    const key = announcementKey(item);
     const credential = getCredential();
-    tried.add(key);
+    const claimId = crypto.randomUUID();
     claiming = true;
     try {
-      if (await inbox.act("claim", item) && credential.token === getCredential()?.token) granted = item;
+      const claim = await inbox.claim(item, claimId);
+      if (claim?.applied && inbox.remaining(claim.leaseUntil) > 0 && credential.token === getCredential()?.token) {
+        granted = { item, credential, claimId, leaseUntil: claim.leaseUntil };
+      } else {
+        // Wait for the refreshed inbox to reflect another device's claim.
+        ready = false;
+        void inbox.refresh();
+      }
     } catch (error) {
       if (credential.token === getCredential()?.token) {
         ready = false;
-        tried.delete(key);
         clearTimeout(retry);
         if (![401, 403].includes(error.status)) retry = setTimeout(() => void inbox.refresh(), 30_000);
       }
@@ -250,11 +329,12 @@ export function installAnnouncementReminders({ getCredential, isBusy }) {
   const stopPaymentListener = window.SunlandProPayment?.subscribe(({ state }) => {
     if (membership === state) return;
     membership = state;
-    void inbox.refresh();
+    void inbox.revalidate();
   });
   window.addEventListener("pagehide", () => {
     isCurrent = false;
     ready = false;
+    granted = null;
     composing = false;
     clearTimeout(retry);
     // Avoid resurrecting a stale dialog when restoring the back/forward cache.
@@ -275,6 +355,8 @@ export function installAnnouncementReminders({ getCredential, isBusy }) {
       clearTimeout(wake);
       clearTimeout(retry);
       clearTimeout(typingTimer);
+      for (const receipt of pendingReceipts.values()) clearTimeout(receipt.retry);
+      pendingReceipts.clear();
       removeActive(true);
     },
   };

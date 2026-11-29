@@ -41,6 +41,7 @@ async function request(url, credential, action) {
       ...(action ? { "Content-Type": "application/json" } : {}),
     },
     body: action ? JSON.stringify(action) : undefined,
+    keepalive: action?.action === "shown",
     cache: "no-store",
     signal: AbortSignal.timeout(8000),
   });
@@ -48,7 +49,7 @@ async function request(url, credential, action) {
   return response.json();
 }
 
-export function createAnnouncementInbox({ getCredential, onChange, allowPublic = true, preserveForSameUser = false }) {
+export function createAnnouncementInbox({ getCredential, onChange, allowPublic = true }) {
   let token;
   let owner;
   let generation = 0;
@@ -72,7 +73,9 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
   }
 
   function current(captured) {
-    return !suspended && captured === generation && token === (getCredential()?.token ?? null);
+    const credential = getCredential();
+    return !suspended && captured === generation
+      && token === (credential?.token ?? null) && owner === credential?.userId;
   }
 
   function clearTimers() {
@@ -83,8 +86,7 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
   function setCredential() {
     const credential = getCredential();
     const next = credential?.token ?? null;
-    if (next === token) return;
-    const sameUser = preserveForSameUser && credential?.userId && credential.userId === owner;
+    if (next === token && owner === credential?.userId) return;
     owner = credential?.userId;
     token = next;
     generation++;
@@ -92,13 +94,9 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
     needsRefresh = false;
     closeRealtime();
     clearTimers();
-    if (sameUser) {
-      onChange(snapshot, true);
-    } else {
-      snapshot = null;
-      serverOffset = 0;
-      onChange(null);
-    }
+    snapshot = null;
+    serverOffset = 0;
+    onChange(null);
   }
 
   async function subscribe(credential, captured) {
@@ -137,7 +135,7 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
     if (!current(captured) || document.hidden) return;
     recheck = setTimeout(() => void refresh(), CHECK_INTERVAL);
     const now = Date.now() + serverOffset;
-    const next = [snapshot?.nextChangeAt, ...(snapshot?.items || []).map(item => item.endsAt)]
+    const next = [snapshot?.nextChangeAt, ...(snapshot?.items || []).flatMap(item => [item.endsAt, item.leaseUntil])]
       .map(value => Date.parse(value)).filter(value => value > now).sort((a, b) => a - b)[0];
     if (next) {
       boundary = setTimeout(() => {
@@ -147,8 +145,12 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
     }
   }
 
+  function remaining(timestamp) {
+    return Date.parse(timestamp) - (Date.now() + serverOffset);
+  }
+
   function expired(item) {
-    return Date.parse(item.endsAt) <= Date.now() + serverOffset;
+    return remaining(item.endsAt) <= 0;
   }
 
   function removeExpired() {
@@ -200,10 +202,8 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
         if (personal) void subscribe(credential, captured);
       } catch (error) {
         if (current(captured)) {
-          if (error.status === 401 || error.status === 403) {
-            snapshot = null;
-            closeRealtime();
-          }
+          if (snapshot?.personal || error.status === 401 || error.status === 403) snapshot = null;
+          if (error.status === 401 || error.status === 403) closeRealtime();
           onChange(snapshot, true);
         }
       } finally {
@@ -221,16 +221,28 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
     return pending;
   }
 
-  async function act(action, item) {
+  async function submit(action, item, claimId) {
     const credential = getCredential();
     const captured = generation;
-    if (!credential || !snapshot?.personal || !current(captured)) return false;
-    let result;
+    if (!credential || !snapshot?.personal || !current(captured)) return null;
+    const body = {
+      action,
+      ...(item ? { id: item.id, version: item.version } : {}),
+      ...(claimId ? { claimId } : {}),
+    };
     try {
-      result = await request(INBOX_URL, credential, {
-        action,
-        ...(item ? { id: item.id, version: item.version } : {}),
-      });
+      // A lost claim response can be retried with the same lease ID.
+      let result;
+      try {
+        result = await request(INBOX_URL, credential, body);
+      } catch (error) {
+        if (action !== "claim" || (error.status && error.status < 500) || !current(captured)
+            || document.hidden || navigator.onLine === false) throw error;
+        result = await request(INBOX_URL, credential, body);
+      }
+      if (!current(captured)) return null;
+      if (action !== "claim") void refresh(true);
+      return result;
     } catch (error) {
       if (current(captured) && [401, 403].includes(error.status)) {
         snapshot = null;
@@ -240,9 +252,23 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
       }
       throw error;
     }
-    if (!current(captured)) return false;
-    if (action !== "claim" || result.applied !== true) void refresh(true);
-    return result.applied === true;
+  }
+
+  async function act(action, item, claimId) {
+    return (await submit(action, item, claimId))?.applied === true;
+  }
+
+  function invalidatePersonal() {
+    if (!snapshot?.personal && !pending) return;
+    generation++;
+    pending = null;
+    needsRefresh = false;
+    clearTimers();
+    closeRealtime();
+    if (snapshot?.personal) {
+      snapshot = null;
+      onChange(null, true);
+    }
   }
 
   function resume() {
@@ -251,6 +277,7 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
   }
 
   window.addEventListener("online", resume, listener);
+  window.addEventListener("offline", invalidatePersonal, listener);
   window.addEventListener("focus", () => void refresh(), listener);
   window.addEventListener("pageshow", resume, listener);
   window.addEventListener("storage", event => {
@@ -263,6 +290,10 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
     needsRefresh = false;
     clearTimers();
     closeRealtime();
+    if (snapshot?.personal) {
+      snapshot = null;
+      onChange(null);
+    }
   }, listener);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) clearTimers();
@@ -270,7 +301,12 @@ export function createAnnouncementInbox({ getCredential, onChange, allowPublic =
   }, listener);
 
   return {
-    refresh, act, expired,
+    refresh, act, expired, remaining,
+    claim: (item, claimId) => submit("claim", item, claimId),
+    revalidate() {
+      invalidatePersonal();
+      return refresh(true);
+    },
     dispose() {
       suspended = true;
       lifetime.abort();

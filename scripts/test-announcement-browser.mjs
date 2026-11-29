@@ -1,5 +1,6 @@
-// Exercises the real Web pages with isolated HTTP and Realtime fixtures.
+// Exercises real Web pages with fixtures, or an isolated loopback Worker and optional Realtime.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -11,6 +12,18 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.SUNLAND_PLAYWRIGHT_MODULE ||
   resolve(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright"));
+const livePath = process.env.ANNOUNCEMENT_LIVE_FIXTURE;
+const live = livePath ? JSON.parse(await readFile(livePath, "utf8")) : null;
+function localOrigin(value) {
+  const url = new URL(value);
+  assert.ok(["http:", "https:"].includes(url.protocol));
+  assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(url.hostname), "Integration must use loopback");
+  return url.origin;
+}
+if (live) {
+  live.workerUrl = localOrigin(live.workerUrl);
+  if (live.realtime) live.realtime.url = localOrigin(live.realtime.url);
+}
 const evidence = resolve(process.env.ANNOUNCEMENT_EVIDENCE_DIR || "build/announcement-evidence");
 await mkdir(evidence, { recursive: true });
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp" };
@@ -20,7 +33,12 @@ const server = createServer(async (req, res) => {
     const path = resolve(root, "." + pathname);
     const type = types[extname(path)];
     if (!path.startsWith(root.endsWith(sep) ? root : root + sep) || !type) throw Error("Unknown asset");
-    const bytes = await readFile(path);
+    let bytes = await readFile(path);
+    if (pathname === "/p/js/supabaseClient.js" && live?.realtime) {
+      bytes = bytes.toString("utf8")
+        .replace(/^const SUPABASE_URL = .*$/m, "const SUPABASE_URL = " + JSON.stringify(live.realtime.url))
+        .replace(/^const SUPABASE_PUBLISHABLE_KEY = .*$/m, "const SUPABASE_PUBLISHABLE_KEY = " + JSON.stringify(live.realtime.key));
+    }
     res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" });
     res.end(bytes);
   } catch {
@@ -35,14 +53,18 @@ const browser = await chromium.launch({
   args: ["--disable-background-networking", "--disable-component-update", "--disable-sync"],
 });
 
-const user = { id: "00000000-0000-4000-8000-000000000101", email: "announcement@example.invalid" };
-const other = { id: "00000000-0000-4000-8000-000000000102", email: "other@example.invalid" };
+const user = live ? { id: live.free.id, email: live.free.email }
+  : { id: "00000000-0000-4000-8000-000000000101", email: "announcement@example.invalid" };
+const other = live ? { id: live.pro.id, email: live.pro.email }
+  : { id: "00000000-0000-4000-8000-000000000102", email: "other@example.invalid" };
 const base64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
 const jwt = claims => base64({ alg: "mock" }) + "." + base64({
   iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600, ...claims,
 }) + ".mock";
-const appToken = account => jwt({ sub: account.id, id: account.id, email: account.email });
-const dbToken = account => jwt({ sub: account.id, id: account.id, role: "authenticated", aud: "authenticated" });
+const appToken = account => live ? (account.id === user.id ? live.free.token : live.pro.token)
+  : jwt({ sub: account.id, id: account.id, email: account.email });
+const dbToken = account => live?.realtime ? (account.id === user.id ? live.realtime.freeToken : live.realtime.proToken)
+  : jwt({ sub: account.id, id: account.id, role: "authenticated", aud: "authenticated" });
 const iso = time => new Date(time).toISOString();
 const uuid = n => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const fixtureNotice = (n, fields) => ({
@@ -57,6 +79,7 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 function makeState(items) {
   const state = {
     items, mutations: [], sockets: new Set(), reads: new Map(), deniedUserId: null, count: null,
+    leaseMs: 30_000, loseClaimResponse: false, failReceiptOnce: false,
     accountFor(request) {
       const auth = request.headers().authorization?.split(" ")[1];
       try {
@@ -81,8 +104,12 @@ function makeState(items) {
         (!item.endsAt || Date.parse(item.endsAt) > now);
     },
     inbox(id) {
-      const items = state.items.filter(item => state.eligible(id, item)).map(item => ({ ...item, ...state.flags(id, item) }));
-      const future = state.items.flatMap(item => [item.startsAt, item.endsAt]).filter(date => Date.parse(date) > Date.now()).sort();
+      const items = state.items.filter(item => state.eligible(id, item)).map(item => {
+        const { claimId, ...flags } = state.flags(id, item);
+        return { ...item, ...flags };
+      });
+      const future = [...state.items.flatMap(item => [item.startsAt, item.endsAt]), ...items.map(item => item.leaseUntil)]
+        .filter(date => Date.parse(date) > Date.now()).sort();
       return { items, unreadCount: state.count ?? items.filter(item => !item.readAt).length, serverTime: iso(Date.now()), nextChangeAt: future[0] || null };
     },
     broadcast(table, accountId) {
@@ -114,7 +141,7 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
       localStorage.setItem("user", JSON.stringify(account));
     }
   }, { account, token: account ? appToken(account) : null, dark });
-  await context.routeWebSocket("wss://**/realtime/v1/websocket?**", client => {
+  if (!live?.realtime) await context.routeWebSocket("wss://**/realtime/v1/websocket?**", client => {
     const joined = new Map();
     client.onMessage(raw => {
       const [joinRef, ref, topic, event, payload] = JSON.parse(raw);
@@ -140,6 +167,16 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
       "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
     };
     const json = (value, status = 200) => route.fulfill({ status, headers, body: JSON.stringify(value) });
+    if (live && url.hostname === "api.sunland.dev" && url.pathname.startsWith("/v1/announcements")) {
+      const response = await route.fetch({
+        url: live.workerUrl + url.pathname + url.search, maxRedirects: 0, timeout: 8000,
+      });
+      if (request.method() !== "OPTIONS") {
+        state.responses.push({ path: url.pathname, action: request.postDataJSON()?.action, status: response.status() });
+        assert.ok(response.headers()["cache-control"]?.includes("no-store"), "Worker announcements must disable caching");
+      }
+      return route.fulfill({ response, headers: { ...response.headers(), ...headers } });
+    }
     if (request.method() === "OPTIONS") return json({});
     if (url.hostname === "api.sunland.dev") {
       const verified = state.accountFor(request);
@@ -159,8 +196,33 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
         const flags = item && state.flags(id, item);
         const now = iso(Date.now());
         let applied = false;
-        if (action.action === "claim" && flags && !flags.shownAt && !flags.readAt) {
-          flags.shownAt = now;
+        if (action.action === "claim" && flags && !item.shownAt && !flags.displayedAt && !flags.readAt) {
+          assert.match(action.claimId, /^[a-f0-9-]{36}$/);
+          if (Date.parse(flags.leaseUntil) > Date.now()) {
+            applied = flags.claimId === action.claimId;
+          } else {
+            flags.claimedAt ||= now;
+            flags.shownAt = flags.claimedAt;
+            flags.leaseUntil = iso(Date.now() + state.leaseMs);
+            flags.claimId = action.claimId;
+            applied = true;
+          }
+        } else if (action.action === "shown" && flags?.claimId === action.claimId
+            && (flags.displayedAt || Date.parse(flags.leaseUntil) > Date.now())) {
+          if (!state.mutations.some(entry => entry.action === "shown" && entry.claimId === action.claimId)) {
+            const visiblyMounted = await request.frame().evaluate(() => (
+              !document.hidden && [...document.querySelectorAll(".announcement-banner, .announcement-dialog[open]")]
+                .some(node => node.getClientRects().length > 0)
+            ));
+            assert.equal(visiblyMounted, true);
+          }
+          if (state.failReceiptOnce) {
+            state.failReceiptOnce = false;
+            state.mutations.push({ ...action, userId: id, applied: false });
+            return route.abort("failed");
+          }
+          flags.displayedAt ||= now;
+          flags.leaseUntil = null;
           applied = true;
         } else if (action.action === "read" && flags && !flags.readAt) {
           flags.readAt = now;
@@ -175,7 +237,11 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
         }
         state.mutations.push({ ...action, userId: id, applied });
         if (applied) setTimeout(() => state.broadcast("announcement_state_revision", id), 10);
-        return json({ applied });
+        if (action.action === "claim" && applied && state.loseClaimResponse) {
+          state.loseClaimResponse = false;
+          return route.abort("failed");
+        }
+        return json({ applied, ...(action.action === "claim" && applied ? { leaseUntil: flags.leaseUntil } : {}) });
       }
       if (url.pathname === "/") {
         await sleep(2400);
@@ -183,7 +249,7 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
       }
       return json({});
     }
-    if (url.hostname.endsWith(".supabase.co")) {
+    if (url.hostname.endsWith(".supabase.co") || url.origin === live?.realtime?.url) {
       if (url.pathname.endsWith("/app_config")) return json({ maintenance_enabled: false });
       if (url.pathname.endsWith("/ai_models")) return json([{ id: "flash", provider: "deepseek", display_name: "DeepSeek V4 Flash", model_name: "deepseek-v4-flash", free_enabled: true, pro_enabled: true, enabled: true, sort_order: 0 }]);
       if (url.pathname.endsWith("/user_profiles")) return json({ user_id: account?.id, email: account?.email, is_banned: false, identity_status: "active", pro: account?.id === other.id });
@@ -219,7 +285,102 @@ async function test(name, run) {
   console.log("通过 " + name);
 }
 
+async function liveBrowser() {
+  const state = makeState([]);
+  state.responses = [];
+  const ids = [];
+  const contexts = [];
+  const suffix = randomUUID().slice(0, 8);
+
+  async function admin(path, method = "GET", body) {
+    const response = await fetch(live.workerUrl + "/v1/admin/announcements" + path, {
+      method,
+      headers: { Authorization: "Bearer " + live.adminToken, "Content-Type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    assert.ok(response.ok, "Isolated admin request failed: " + method + " " + path + " " + response.status + " " + await response.clone().text());
+    return response.json();
+  }
+
+  async function publish(title, mode, audience, platform) {
+    const row = await admin("", "POST", {
+      title: title + " " + suffix, content: "隔离浏览器验证", reminderMode: mode,
+      priority: 200, targetAudience: audience, targetPlatform: platform,
+    });
+    ids.push(row.id);
+    const saved = await admin("/" + row.id + "/publish", "POST", {});
+    assert.equal(saved.reminderMode, mode);
+    assert.equal(saved.targetAudience, audience);
+    assert.equal(saved.targetPlatform, platform);
+    return saved;
+  }
+
+  async function open(options) {
+    const view = await fixture(state, options);
+    contexts.push(view.context);
+    return view;
+  }
+
+  async function until(check) {
+    for (let attempt = 0; attempt < 80; attempt++) {
+      if (await check()) return;
+      await sleep(100);
+    }
+    assert.fail("Browser state did not synchronize");
+  }
+
+  try {
+    const shared = await publish("公开公告", "dot", "all", "all");
+    const targeted = await publish("Pro 专属确认", "confirm", "pro", "web");
+    const ios = await publish("iOS 专属横幅", "banner", "all", "ios");
+    const anonymous = await open({ account: null, route: "/announcements.html?id=" + targeted.id });
+    const free = await open({ route: "/announcements.html?id=" + targeted.id });
+    for (const view of [anonymous, free]) {
+      await view.page.getByText(shared.title).waitFor();
+      assert.equal(await view.page.getByText(targeted.title).count(), 0);
+      assert.equal(await view.page.getByText(ios.title).count(), 0);
+    }
+    const pro = await open({ account: other });
+    const dialog = pro.page.locator('dialog[data-mode="confirm"]').filter({ hasText: targeted.title });
+    await dialog.waitFor();
+    await until(async () => {
+      const counts = await admin("/" + targeted.id + "/stats?version=1");
+      return counts.claimedCount === 1 && counts.displayedCount === 1;
+    });
+    await dialog.getByRole("button", { name: "我已知晓" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await until(async () => {
+      const counts = await admin("/" + targeted.id + "/stats?version=1");
+      return counts.readCount === 1 && counts.confirmedCount === 1;
+    });
+    const proList = await open({ account: other, route: "/announcements.html?id=" + targeted.id });
+    await proList.page.getByText(targeted.title).waitFor();
+    assert.equal(await proList.page.getByText(ios.title).count(), 0);
+    await admin("/" + targeted.id + "/unpublish", "POST", {});
+    if (!live.realtime) await proList.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await proList.page.getByText(targeted.title).waitFor({ state: "hidden" });
+    assert.ok(state.responses.some(response => response.action === "shown" && response.status === 200));
+    assert.deepEqual([anonymous, free, pro, proList].flatMap(view => view.errors), []);
+    console.log("通过 实际浏览器 → 隔离 Worker：匿名/免费/Pro 详情权限、Web/iOS 投放、真实展示、确认与统计，" +
+      (live.realtime ? "通过真实 Realtime 撤回刷新" : "通过前台刷新验证撤回"));
+  } finally {
+    await Promise.allSettled(contexts.map(context => context.close()));
+    await Promise.allSettled(ids.map(id => admin("/" + id + "/unpublish", "POST", {})));
+  }
+}
+
 try {
+  if (live) {
+    await liveBrowser();
+  } else {
+    await browserFixtureTests();
+  }
+} finally {
+  await browser.close();
+  await new Promise(done => server.close(done));
+}
+
+async function browserFixtureTests() {
   await test("实际聊天页四种模式、优先级、强提醒须确认、稍后与关闭保持未读、链接打开即读", async () => {
     const state = makeState([dot, banner, modal, confirm]);
     const { page, context, errors } = await fixture(state, { width: 1024, height: 768, dark: true });
@@ -328,6 +489,48 @@ try {
     }
   });
 
+  await test("租约过期后恢复，领取响应丢失及关闭后的回执重试复用同一令牌", async () => {
+    const state = makeState([modal]);
+    const abandonedClaim = uuid(99);
+    const previousClaim = iso(Date.now() - 500);
+    const flags = state.flags(user.id, modal);
+    Object.assign(flags, {
+      claimedAt: previousClaim, shownAt: previousClaim,
+      claimId: abandonedClaim, leaseUntil: iso(Date.now() + 60_000),
+    });
+    state.loseClaimResponse = true;
+    state.failReceiptOnce = true;
+    const { page, context, errors } = await fixture(state);
+    try {
+      const dialog = page.locator('dialog[data-mode="modal"]');
+      assert.equal(await dialog.count(), 0);
+      flags.leaseUntil = iso(Date.now() - 1);
+      state.broadcast("announcement_state_revision", user.id);
+      await dialog.waitFor();
+      for (let attempt = 0; attempt < 20 && state.failReceiptOnce; attempt++) await sleep(20);
+      assert.equal(state.failReceiptOnce, false);
+      await dialog.getByRole("button", { name: "稍后查看" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      for (let attempt = 0; attempt < 50 && state.mutations.filter(entry => entry.action === "shown").length < 2; attempt++) {
+        await sleep(50);
+      }
+      const claims = state.mutations.filter(entry => entry.action === "claim");
+      const receipts = state.mutations.filter(entry => entry.action === "shown");
+      assert.equal(claims.length, 2);
+      assert.equal(receipts.length, 2);
+      assert.notEqual(claims[0].claimId, abandonedClaim);
+      assert.ok([...claims, ...receipts].every(entry => entry.claimId === claims[0].claimId));
+      assert.ok(claims.every(entry => entry.applied));
+      assert.deepEqual(receipts.map(entry => entry.applied), [false, true]);
+      assert.equal(flags.claimedAt, previousClaim);
+      assert.ok(Date.parse(flags.displayedAt) > Date.parse(flags.claimedAt));
+      assert.equal(flags.readAt, undefined);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("输入和生成时延后、断网重连、账户与平台筛选、登出回到公开公告", async () => {
     const pro = fixtureNotice(5, { title: "Pro 专属公告", mode: "dot", audience: "pro" });
     const free = fixtureNotice(6, { title: "免费用户公告", mode: "dot", audience: "free" });
@@ -376,7 +579,4 @@ try {
       await Promise.all([a.context.close(), b.context.close()]);
     }
   });
-} finally {
-  await browser.close();
-  await new Promise(done => server.close(done));
 }
