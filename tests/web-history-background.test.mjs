@@ -29,7 +29,7 @@ const conversation = (...contents) => ({
 
 function server() {
   return {
-    rows: [], operations: [], errors: [], receipts: new Set(), databaseTokens: [],
+    rows: [], deleted: [], cursor: 0, operations: [], errors: [], receipts: new Set(), databaseTokens: [],
     createClient(accessToken) {
       const transport = this;
       const query = (type, params) => ({
@@ -40,13 +40,21 @@ function server() {
           assert.ok(signal instanceof AbortSignal, 'all history endpoints must have a deadline');
           const token = accessToken();
           transport.databaseTokens.push(token);
-          if (type === 'conversations') return { data: { data: structuredClone(transport.rows) } };
-          if (type === 'deleted_conversations') return { data: [] };
+          if (type === 'sunland_read_conversation_delta') {
+            const cursor = String(transport.cursor);
+            const changed = params.p_cursor === '0' || params.p_cursor !== cursor;
+            return { data: { cursor, reset: params.p_cursor === '0',
+              records: changed ? structuredClone(transport.rows) : [],
+              deleted: changed ? [...transport.deleted] : [] } };
+          }
           transport.operations.push(structuredClone(params));
           if (transport.errors.length) {
             const planned = transport.errors.shift();
             if (planned instanceof Error) throw planned;
             return planned;
+          }
+          if (transport.legacyReceiptRows && transport.receipts.has(params.p_operation_id)) {
+            return { data: structuredClone(transport.legacyReceiptRows) };
           }
           if (!transport.receipts.has(params.p_operation_id)) {
             for (const { record, expected_record } of params.p_upserts) {
@@ -54,16 +62,26 @@ function server() {
               assert.deepEqual(structuredClone(expected_record), current);
               transport.rows = [...transport.rows.filter(row => row.id !== record.id), structuredClone(record)];
             }
+            for (const { id } of params.p_deletes) {
+              transport.rows = transport.rows.filter(row => row.id !== id);
+              transport.deleted.push(id);
+            }
+            transport.cursor += 1;
             transport.receipts.add(params.p_operation_id);
           }
-          return { data: structuredClone(transport.rows) };
+          if (transport.loseNextAck) {
+            transport.loseNextAck = false;
+            throw new DOMException('reply lost after commit', 'TimeoutError');
+          }
+          const key = params.p_upserts[0]?.record.id ?? params.p_deletes[0].id;
+          return { data: structuredClone(transport.rows.filter(row => row.id === key)) };
         },
       });
       return {
         from: table => query(table),
         rpc: (name, params) => {
-          assert.equal(name, 'sunland_apply_conversation_patch');
-          return query('rpc', params);
+          assert.ok(['sunland_apply_conversation_delta', 'sunland_read_conversation_delta'].includes(name));
+          return query(name, params);
         },
       };
     },
@@ -201,17 +219,170 @@ test('a user switch during token exchange cannot send the old history payload to
   browser.context.conversations = [conversation('private A')];
   let owner = 'user';
   let release;
+  let exchangeStarted;
+  const started = new Promise(resolve => { exchangeStarted = resolve; });
   browser.context.getCurrentUserId = () => owner;
-  browser.context.window.SunlandDatabaseToken.get = () => new Promise(resolve => { release = resolve; });
+  browser.context.window.SunlandDatabaseToken.get = () => new Promise(resolve => {
+    release = resolve;
+    exchangeStarted();
+  });
   const sync = browser.context.getHistorySync(owner);
   const active = sync.save(() => browser.context.conversations);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.ok(release);
+  await started;
   owner = 'new-user';
   browser.context.historySessionGeneration++;
   release('expired-owner-token');
-  await assert.rejects(active, /history-session-changed/);
+  await active;
   assert.equal(remote.operations.length, 0);
-  assert.equal(browser.context.getHistoryVault('user').snapshot.sync.pending.upserts[0].record.history[0].content, 'private A');
+  assert.equal(Object.values(browser.context.getHistoryVault('user').snapshot.sync.outbox)[0].upserts[0].record.history[0].content, 'private A');
   assert.deepEqual(browser.toasts, []);
+});
+
+test('an observed tombstone suppresses stale cache and keeps independent local work', async () => {
+  const remote = server(), browser = runtime(remote);
+  remote.rows = [conversation('shared')];
+  remote.cursor++;
+  await browser.context.syncFromCloud();
+  const stale = browser.context.conversations[0];
+  remote.deleted.push(stale.id);
+  remote.rows = [];
+  remote.cursor++;
+  const fresh = { ...conversation('new independent work'), id: 'fresh' };
+  browser.context.conversations = [stale, fresh];
+  browser.context.saveConversations();
+  await browser.context.syncFromCloud();
+  assert.deepEqual(remote.rows, [fresh]);
+  assert.deepEqual(browser.context.getHistoryVault('user').snapshot.records, [fresh]);
+  assert.deepEqual(remote.operations.map(op => op.p_upserts[0]?.record.id), ['fresh']);
+  assert.ok(browser.context.getHistorySync('user').state.deleted.includes(stale.id));
+});
+
+test('a remote delta survives reload without replacing the record owned by an active reply', async () => {
+  const remote = server(), browser = runtime(remote);
+  remote.rows = [conversation('shared')];
+  remote.cursor++;
+  await browser.context.syncFromCloud();
+  const current = browser.context.conversations[0];
+  browser.context.requestCoordinator.activeForConversation = () => true;
+  const newer = { ...conversation('shared', 'remote update'),
+    history_branches: [[{ role: 'user', content: 'different context' }]] };
+  remote.rows = [newer];
+  remote.cursor++;
+  await browser.context.syncFromCloud();
+  assert.equal(browser.context.conversations[0], current);
+  assert.deepEqual(browser.context.getHistoryVault('user').snapshot.sync.incoming[current.id], newer);
+  const resumed = runtime(remote, browser.local, browser.tab);
+  await resumed.context.syncFromCloud();
+  assert.deepEqual(resumed.context.getHistoryVault('user').snapshot.records, [newer]);
+  assert.equal(remote.operations.length, 0);
+});
+
+test('a rejected record stays queued without starving a second conversation', async () => {
+  const remote = server(), browser = runtime(remote);
+  const bad = conversation('keep for recovery');
+  const safe = { ...conversation('valid'), id: 'safe' };
+  browser.context.conversations = [bad, safe];
+  browser.context.saveConversations();
+  remote.errors.push({ status: 400, error: { code: 'PT400', message: 'HISTORY_INVALID_PARENT' } });
+  await browser.context.syncFromCloud();
+  assert.deepEqual(remote.rows, [safe]);
+  assert.deepEqual(browser.context.getHistoryVault('user').snapshot.records, [bad, safe]);
+  await browser.advance(750);
+  assert.deepEqual(remote.operations.map(op => op.p_upserts[0]?.record.id), [bad.id, safe.id]);
+  const parked = Object.values(browser.context.getHistoryVault('user').snapshot.sync.outbox);
+  assert.equal(parked.length, 1);
+  assert.equal(parked[0].permanent, true);
+  assert.deepEqual(parked[0].upserts[0].record, bad);
+});
+
+test('an offline deletion persists through reload and removes the cached row after replay', async () => {
+  const remote = server(), browser = runtime(remote);
+  remote.rows = [conversation('delete me')];
+  remote.cursor++;
+  await browser.context.syncFromCloud();
+  browser.context.navigator.onLine = false;
+  await browser.context.getHistorySync('user').delete('stable-chat');
+  assert.equal(remote.operations.length, 0);
+  const restarted = runtime(remote, browser.local, browser.tab);
+  await restarted.context.syncFromCloud();
+  assert.deepEqual(remote.rows, []);
+  assert.deepEqual(remote.deleted, ['stable-chat']);
+  assert.deepEqual(restarted.context.getHistoryVault('user').snapshot.records, []);
+  assert.equal(Object.keys(restarted.context.getHistorySync('user').state.deleteIntents).length, 0);
+});
+
+test('an upgraded tab replays the exact committed legacy operation before accepting newer cloud data', async () => {
+  const remote = server(), browser = runtime(remote);
+  const vault = browser.context.getHistoryVault('user');
+  const older = conversation('old reply');
+  const next = { ...conversation('independent'), id: 'other-chat' };
+  const pending = { id: 'legacy-v1-receipt', upserts: [
+    { expected_record: null, record: older }, { expected_record: null, record: next },
+  ], deletes: [] };
+  vault.update({ records: [older, next], sync: { pending } });
+  remote.receipts.add(pending.id);
+  remote.rows = [conversation('newer server reply'), next];
+  remote.cursor++;
+  const restarted = runtime(remote, browser.local, browser.tab);
+  // This fixture exposes the records touched by the legacy receipt.
+  remote.legacyReceiptRows = structuredClone(remote.rows);
+  await restarted.context.syncFromCloud();
+  assert.deepEqual(remote.operations, [{ p_operation_id: pending.id, p_upserts: pending.upserts, p_deletes: [] }]);
+  assert.deepEqual(restarted.context.getHistoryVault('user').snapshot.records, remote.rows);
+});
+
+test('uncommitted v1 batch keeps explicit replace intent when upgraded to single records', async () => {
+  const remote = server(), browser = runtime(remote);
+  const vault = browser.context.getHistoryVault('user');
+  const original = conversation('keep', 'remove');
+  const edited = conversation('keep');
+  const next = { ...conversation('new independent'), id: 'other-chat' };
+  const pending = { id: 'legacy-v1-unsent', upserts: [
+    { expected_record: original, record: edited, mode: 'replace' }, { expected_record: null, record: next },
+  ], deletes: [] };
+  vault.update({ records: [edited, next], sync: { pending } });
+  remote.rows = [original];
+  remote.cursor++;
+  remote.errors.push({ status: 409, error: { code: 'PT409', message: 'HISTORY_LEGACY_BATCH_PENDING' } });
+  const restarted = runtime(remote, browser.local, browser.tab);
+  await restarted.context.syncFromCloud();
+  assert.equal(remote.operations.length, 3);
+  assert.equal(remote.operations[0].p_operation_id, pending.id);
+  assert.equal(remote.operations[1].p_upserts[0].mode, 'replace');
+  assert.deepEqual(remote.rows, [edited, next]);
+  assert.deepEqual(restarted.context.getHistoryVault('user').snapshot.records, remote.rows);
+});
+
+test('a lost response after commit resumes on refresh with the identical receipt', async () => {
+  const remote = server(), browser = runtime(remote);
+  const initial = conversation('sent once');
+  browser.context.conversations = [initial];
+  browser.context.saveConversations();
+  remote.loseNextAck = true;
+  await browser.context.syncFromCloud();
+  assert.deepEqual(remote.rows, [initial]);
+  const restarted = runtime(remote, browser.local, browser.tab);
+  await restarted.context.syncFromCloud();
+  assert.deepEqual(remote.operations, [remote.operations[0], remote.operations[0]]);
+  assert.deepEqual(remote.rows, [initial]);
+  assert.deepEqual(restarted.context.getHistoryVault('user').snapshot.records, [initial]);
+  assert.equal(Object.keys(restarted.context.getHistorySync('user').state.outbox).length, 0);
+});
+
+test('a clean local history adopts the canonical provider while retaining the other causal path', async () => {
+  const remote = server(), browser = runtime(remote);
+  const original = conversation('deepseek local path');
+  remote.rows = [original];
+  remote.cursor++;
+  await browser.context.syncFromCloud();
+  const canonical = { ...conversation('sunland canonical path'), provider: 'sunland', model: 'frost',
+    history_branches: [original.history] };
+  remote.rows = [canonical];
+  remote.cursor++;
+  await browser.context.syncFromCloud();
+  const [cached] = browser.context.getHistoryVault('user').snapshot.records;
+  assert.equal(cached.provider, 'sunland');
+  assert.deepEqual(cached.history, canonical.history);
+  assert.deepEqual(cached.history_branches, canonical.history_branches);
+  assert.equal(remote.operations.length, 0);
 });

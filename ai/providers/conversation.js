@@ -11,7 +11,7 @@
  *
  * Shape:
  *   {
- *     id: number,          // Date.now() -- unchanged from before Stage 3.6
+ *     id: string|number,   // UUID for new chats; legacy numeric ID is stable
  *     provider: string,     // ðŸ†• immutable once set: "deepseek" | "sunland"
  *     model: string,        // sub-model/persona within the provider, e.g.
  *                           // "deepseek-v4-flash"/"deepseek-v4-pro" | "frost"
@@ -96,7 +96,7 @@ export function createConversation({ provider, model, userId = null, title = "æ–
   assertSupportedProviderId(provider);
   const now = Date.now();
   const conversation = {
-    id: now,
+    id: crypto.randomUUID(),
     provider,
     model,
     userId,
