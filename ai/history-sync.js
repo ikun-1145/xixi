@@ -3,12 +3,27 @@
 import { filterConversationsForUser } from './conversation-recovery.js';
 import { hasConversationStarted } from './providers/conversation.js';
 export const newHistoryOperationId = () => crypto.randomUUID();
+
+export function linkHistoryMessage(history, message) {
+  const ancestors = history.filter(item => item.role !== 'system');
+  const previous = ancestors.at(-1);
+  const parentId = previous?.id ?? previous?.message_id;
+  // The server derives the parent of a new message after assigning stable IDs
+  // to an offline legacy tail. An explicit provisional ID could point to a
+  // different device's concurrent legacy message at the same position.
+  return { ...message, id: newHistoryOperationId(),
+    ...(!previous || parentId != null ? { parent_id: parentId ?? null } : {}) };
+}
 const copy = value => JSON.parse(JSON.stringify(value));
 const stable = value => JSON.stringify(value, (_, item) => item && !Array.isArray(item) && typeof item === 'object'
   ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
 const view = record => {
   const result = copy(record);
   delete result.updatedAt;
+  delete result.history_branches;
+  delete result.history_conflicts;
+  delete result.history_revision;
+  delete result.history_tombstones;
   result.id = String(result.id);
   result.history = (result.history || []).filter(message => message.role !== 'system');
   return result;
@@ -22,7 +37,29 @@ const sameMetadata = (a, b) => {
 const historyPrefix = (a, b) => a.history.length <= b.history.length &&
   a.history.every((message, index) => equal(message, b.history[index]));
 const prefix = (a, b) => sameMetadata(a, b) && historyPrefix(a, b);
-const containsDeviceOnlyAttachments = record => record.history.some(message => message.recoveryOutbox);
+const containsDeviceOnlyAttachments = record => [record.history, ...(record.history_branches || [])]
+  .some(history => Array.isArray(history) && history.some(message => message.recoveryOutbox));
+const wireRecord = record => {
+  const result = copy(record);
+  delete result.history_branches;
+  delete result.history_conflicts;
+  delete result.history_revision;
+  delete result.history_tombstones;
+  return result;
+};
+const maxDeltaAttempts = 8;
+const deltaRetryCooldownMs = 120_000;
+const deltaMaps = ['bases', 'acknowledged', 'deleteIntents', 'regenerations', 'incoming', 'outbox'];
+const deltaState = state => {
+  for (const map of deltaMaps) state[map] = Object.assign(Object.create(null), state[map]);
+  return state;
+};
+const upsertKeys = operation => operation.upserts.map(item => String(item.record.id));
+const operationKeys = operation => [...upsertKeys(operation), ...operation.deletes.map(item => String(item.id))];
+const durableDeltaId = async (owner, operation) => {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(stable([owner, operation])));
+  return 'delta-' + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+};
 const retainedBranch = async (record, owner) => {
   const comparable = view(record);
   delete comparable.semanticContext;
@@ -35,8 +72,9 @@ const retainedBranch = async (record, owner) => {
 export class HistoryConflict extends Error {}
 
 export class HistorySync {
-  constructor({ userId, storage, rpc, isCurrent }) {
+  constructor({ userId, storage, rpc, read, isCurrent }) {
     this.userId = userId; this.storage = storage; this.rpc = rpc; this.isCurrent = isCurrent;
+    this.read = read;
     this.key = `conversation_sync_${userId}`;
     // The adapter stores each tab's bases with its independent durable branch.
     // A cache with an unknown base produces a conflict instead of an overwrite.
@@ -45,17 +83,27 @@ export class HistorySync {
     this.queue = Promise.resolve(); this.revision = 0;
     this.replacements = new Set(this.state.replacements || []);
     this.state.regenerations ||= {};
+    if (read) {
+      this.state.cursor ||= '0';
+      this.state.outbox ||= {};
+      this.state.incoming ||= {};
+      this.state.recovered ||= [];
+      deltaState(this.state);
+      for (const operation of Object.values(this.state.outbox)) {
+        if (!operation.permanent && operation.attempts >= maxDeltaAttempts) operation.attempts = 0;
+      }
+    }
   }
   serializedState() { return { ...this.state, replacements: [...this.replacements] }; }
   persist() { if (this.isCurrent()) this.storage.setItem(this.key, JSON.stringify(this.serializedState())); }
   hasUnresolvedRegeneration(id) { return ["pending","unknown","ready"].includes(this.state.regenerations[String(id)]?.status); }
   beginRegeneration(record) {
     const id = String(record.id);
-    if (!this.isCurrent() || this.hasUnresolvedRegeneration(id) || this.state.pending ||
-        this.state.blocked.includes(id) || !equal(this.state.acknowledged[id],view(record)) ||
+    if (!this.isCurrent() || this.hasUnresolvedRegeneration(id) || (!this.read && (this.state.pending ||
+        this.state.blocked.includes(id) || !equal(this.state.acknowledged[id],view(record)))) ||
         record.history.at(-1)?.role !== "assistant") throw new HistoryConflict();
     const intent = {requestId:newHistoryOperationId(),original:copy(record),
-      expected:copy(this.state.bases[id]),status:"pending",draft:""};
+      expected:copy(this.state.bases[id] ?? null),status:"pending",draft:""};
     this.state.regenerations[id] = intent;
     try { this.persist(); } catch(error) { delete this.state.regenerations[id]; throw error; }
     return intent;
@@ -73,10 +121,18 @@ export class HistorySync {
   completeRegeneration(record,message) {
     const id = String(record.id), intent = this.state.regenerations[id];
     if (!intent || intent.status !== "pending" || !message.content?.trim() ||
-        !equal(record,intent.original) || !equal(this.state.bases[id],intent.expected)) {
+        !equal(record,intent.original) || (!this.read && !equal(this.state.bases[id],intent.expected))) {
       throw new HistoryConflict("重新生成冲突，原回答已保留");
     }
-    const next = {...copy(record),history:[...copy(record.history.slice(0,-1)),copy(message)]};
+    const preceding = record.history.slice(0, -1);
+    const previous = record.history.at(-1);
+    const previousId = previous.id ?? previous.message_id;
+    const replacement = this.read ? {
+      ...copy(message),
+      ...(previousId != null ? { id: previousId } : {}),
+      ...(Object.hasOwn(previous, 'parent_id') ? { parent_id: previous.parent_id } : {}),
+    } : copy(message);
+    const next = {...copy(record),history:[...copy(preceding),replacement]};
     intent.status = "ready"; intent.result = copy(next);
     this.replacements.add(id);
     try { this.persist(); } catch(error) { intent.status="unknown"; this.replacements.delete(id); throw error; }
@@ -86,6 +142,261 @@ export class HistorySync {
     const next = this.queue.then(() => this.isCurrent() ? action() : undefined);
     this.queue = next.catch(() => {});
     return next;
+  }
+  async pullDeltas() {
+    const { data, error } = await this.read(this.state.cursor);
+    if (!this.isCurrent()) return;
+    if (error) throw error;
+    if (!data || typeof data.cursor !== 'string' || !/^\d{1,19}$/.test(data.cursor) || !Array.isArray(data.records) ||
+        !Array.isArray(data.deleted) || data.deleted.some(id => typeof id !== 'string')) {
+      throw new Error('Invalid history delta');
+    }
+    const snapshot = copy(this.state);
+    try {
+      if (data.reset) this.state.incoming = Object.create(null);
+      for (const record of data.records) {
+        if (record?.id != null && this.project(record)) this.state.incoming[String(record.id)] = copy(record);
+      }
+      for (const id of data.deleted) this.markDeltaDeleted(id);
+      this.state.cursor = data.cursor;
+      for (const operation of Object.values(this.state.outbox)) {
+        if (!operation.permanent && operation.attempts >= maxDeltaAttempts && Date.now() >= operation.resumeAt) {
+          operation.attempts = maxDeltaAttempts - 1;
+        }
+      }
+      this.persist();
+    } catch (error) {
+      this.state = deltaState(snapshot);
+      throw error;
+    }
+  }
+  markDeltaDeleted(id) {
+    if (!this.state.deleted.includes(id)) this.state.deleted.push(id);
+    delete this.state.incoming[id];
+    delete this.state.bases[id];
+    delete this.state.acknowledged[id];
+    for (const [operationId, operation] of Object.entries(this.state.outbox)) {
+      if (!operation.legacy && upsertKeys(operation).includes(id)) delete this.state.outbox[operationId];
+    }
+    const intent = this.state.deleteIntents[id];
+    if (intent?.clearContext && !this.state.contextDeletes.includes(id)) this.state.contextDeletes.push(id);
+    delete this.state.deleteIntents[id];
+  }
+  reconcileDeltas(local, isBusy, commit) {
+    const state = copy(this.state);
+    const records = new Map(local.map(record => [String(record.id), record]));
+    for (const [id, intent] of Object.entries(this.state.regenerations)) {
+      if (isBusy(id)) continue;
+      if (['pending', 'unknown'].includes(intent.status)) intent.status = 'interrupted';
+      if (intent.status === 'ready' && (!records.has(id) || equal(view(records.get(id)), view(intent.original)))) {
+        records.set(id, this.project(intent.result));
+      }
+    }
+    for (const id of new Set([...records.keys(), ...Object.keys(this.state.incoming)])) {
+      // Keep the same object owned by the in-flight reply. Its captured history
+      // is the causal base of that reply, even when another device writes.
+      if (isBusy(id)) continue;
+      if (this.state.deleted.includes(id) || this.state.deleteIntents[id]) {
+        records.delete(id);
+        continue;
+      }
+      const raw = this.state.incoming[id];
+      if (!raw) continue;
+      const record = records.get(id), projected = this.project(raw);
+      if (!projected) continue;
+      if (record && !equal(view(record), this.state.acknowledged[id]) &&
+          !equal(view(record), view(projected))) continue;
+      const localSystem = record?.history.filter(message => message.role === 'system') || [];
+      if (localSystem.length && !projected.history.some(message => message.role === 'system')) {
+        projected.history = [...localSystem, ...projected.history];
+      }
+      records.set(id, projected);
+      this.state.bases[id] = copy(raw);
+      this.state.acknowledged[id] = view(projected);
+      delete this.state.incoming[id];
+    }
+    const next = [...records.values()].filter(Boolean);
+    try { commit(next, this.serializedState()); }
+    catch (error) { this.state = deltaState(state); throw error; }
+    return next;
+  }
+  async stageDelta(upserts, deletes, contextDelete = null, { archive = false, legacyId = null } = {}) {
+    if (!legacyId && this.state.deleted.includes(operationKeys({ upserts, deletes })[0]) && !contextDelete) return;
+    const operation = { upserts, deletes, ...(contextDelete ? { contextDelete } : {}) };
+    const id = legacyId || await durableDeltaId(this.userId, operation);
+    if (!this.isCurrent() || this.state.outbox[id]) return;
+    this.state.outbox[id] = { ...operation, id, attempts: 0, archive, legacy: Boolean(legacyId) };
+  }
+  async splitLegacyDelta(operation) {
+    for (const item of operation.upserts) {
+      const record = this.project(item.record);
+      if (record && !containsDeviceOnlyAttachments(record)) {
+        await this.stageDelta([{ expected_record: item.expected_record ?? null, record: wireRecord(record),
+          ...(item.mode === 'replace' ? { mode: 'replace' } : {}) }], [], null, { archive: operation.archive });
+      }
+    }
+    for (const item of operation.deletes) {
+      const id = String(item.id);
+      await this.stageDelta([], [{ id, expected_record: item.expected_record ?? null }],
+        operation.contextDelete === id ? id : null, { archive: operation.archive });
+    }
+  }
+  async stageDeltas(source, archived = []) {
+    const { outbox, deleted, acknowledged, bases, regenerations, deleteIntents } = this.state;
+    const stageOld = async (old, archive = false) => {
+      const pending = old?.pending;
+      const pendingDeletes = new Set();
+      if (pending) {
+        const safe = pending.upserts.every(item => {
+          const record = this.project(item.record);
+          return record && !containsDeviceOnlyAttachments(record);
+        });
+        if (safe) {
+          // A v1 request might have committed before the app exited. Probe
+          // with its exact receipt and payload before generating new actions.
+          await this.stageDelta(pending.upserts, pending.deletes, pending.contextDelete, { archive, legacyId: pending.id });
+        } else {
+          await this.splitLegacyDelta({ ...pending, archive });
+        }
+        for (const item of pending.deletes) pendingDeletes.add(String(item.id));
+      }
+      for (const [id, intent] of Object.entries(old?.deleteIntents || {})) {
+        if (!pendingDeletes.has(id)) await this.stageDelta([], [{ id, expected_record: intent.expected ?? null }],
+          intent.clearContext ? id : null, { archive });
+      }
+    };
+    const snapshot = copy(this.state);
+    try {
+      if (this.state.pending) await stageOld(this.state);
+      for (const branch of archived) {
+        if (this.state.recovered.includes(branch.branchId)) continue;
+        const previous = branch.sync;
+        await stageOld(previous, true);
+        for (const entry of Object.values(previous?.outbox || {})) {
+          if (entry.upserts.some(item => !this.project(item.record) || containsDeviceOnlyAttachments(item.record))) continue;
+          if (!outbox[entry.id]) outbox[entry.id] = { ...copy(entry), archive: true };
+        }
+        for (const original of branch.records) {
+          const id = String(original.id);
+          const intent = previous?.regenerations?.[id];
+          const record = this.project(intent?.status === 'ready' ? intent.result : original);
+          if (!record || id === '__xixi_user_profile__' || deleted.includes(id) ||
+              previous?.deleted?.includes(id) || !hasConversationStarted(record) ||
+              containsDeviceOnlyAttachments(record) || equal(previous?.acknowledged?.[id], view(record))) continue;
+          const earlier = Object.values(previous?.outbox || {}).reverse()
+            .find(entry => !entry.archive && upsertKeys(entry).includes(id))?.upserts
+            .find(item => String(item.record.id) === id)?.record
+            ?? previous?.pending?.upserts?.find(item => String(item.record.id) === id)?.record;
+          if (earlier && equal(view(earlier), view(record))) continue;
+          const expected = earlier ?? previous?.bases?.[id] ?? null;
+          await this.stageDelta([{ expected_record: expected, record: wireRecord(record) }], [], null, { archive: true });
+        }
+        this.state.recovered.push(branch.branchId);
+      }
+      const active = new Set(Object.values(outbox).filter(entry => !entry.permanent).flatMap(operationKeys));
+      for (const [id, intent] of Object.entries(deleteIntents)) {
+        if (Object.values(outbox).some(entry => entry.deletes.some(item => String(item.id) === id))) continue;
+        await this.stageDelta([], [{ id, expected_record: intent.expected ?? null }], intent.clearContext ? id : null);
+      }
+      for (const record of source()) {
+        const id = String(record.id);
+        const intent = regenerations[id];
+        if (id === '__xixi_user_profile__' || deleteIntents[id] || deleted.includes(id) || active.has(id) ||
+            ['pending', 'unknown'].includes(intent?.status) || containsDeviceOnlyAttachments(record) ||
+            (!bases[id] && !hasConversationStarted(record)) || equal(acknowledged[id], view(record))) continue;
+        await this.stageDelta([{ expected_record: (intent?.status === 'ready' ? intent.expected : bases[id]) ?? null,
+          record: wireRecord(record) }], []);
+      }
+      if (!this.isCurrent()) return;
+      this.state.pending = null;
+      this.persist();
+    } catch (error) {
+      this.state = deltaState(snapshot);
+      throw error;
+    }
+  }
+  async deliverDeltas() {
+    let retry;
+    const sent = new Set();
+    for (const operation of Object.values(this.state.outbox)) {
+      if (!this.isCurrent()) return;
+      const keys = operationKeys(operation);
+      if (!this.state.outbox[operation.id] || operation.permanent || operation.attempts >= maxDeltaAttempts ||
+          keys.some(key => sent.has(key))) continue;
+      const { id, upserts, deletes, contextDelete } = operation;
+      for (const key of keys) sent.add(key);
+      let data;
+      try {
+        const result = await this.rpc({ p_operation_id: id, p_upserts: upserts, p_deletes: deletes });
+        if (result.error) throw Object.assign(new Error(result.error.message || 'History sync unavailable'),
+          result.error, { status: result.status ?? result.error.status ??
+            (/^PT\d{3}$/.test(result.error.code) ? Number(result.error.code.slice(2)) : undefined) });
+        data = result.data;
+        if (!Array.isArray(data) || data.length > keys.length ||
+            data.some(row => !keys.includes(String(row?.id)))) throw new Error('Invalid history acknowledgement');
+      } catch (error) {
+        if (!this.isCurrent()) return;
+        if (operation.legacy && error.message === 'HISTORY_LEGACY_BATCH_PENDING') {
+          const snapshot = copy(this.state);
+          try {
+            await this.splitLegacyDelta(operation);
+            if (!this.isCurrent()) return;
+            delete this.state.outbox[id];
+            this.persist();
+          } catch (storageError) {
+            this.state = deltaState(snapshot);
+            throw storageError;
+          }
+          continue;
+        }
+        ++operation.attempts;
+        if ([400, 409, 422].includes(error?.status)) {
+          operation.permanent = true;
+          retry ||= error;
+        } else if (operation.attempts < maxDeltaAttempts) {
+          retry ||= error;
+        } else {
+          operation.resumeAt = Date.now() + deltaRetryCooldownMs;
+        }
+        this.persist();
+        continue;
+      }
+      if (!this.isCurrent()) return;
+      const snapshot = copy(this.state);
+      for (const item of deletes) this.markDeltaDeleted(String(item.id));
+      if (contextDelete && !this.state.contextDeletes.includes(contextDelete)) this.state.contextDeletes.push(contextDelete);
+      for (const { record: submitted } of upserts) {
+        const key = String(submitted.id);
+        const accepted = data.find(row => String(row.id) === key);
+        if (!accepted) {
+          this.markDeltaDeleted(key);
+          continue;
+        }
+        this.state.incoming[key] = copy(accepted);
+        // Unsent local edits were made against our submitted branch. A remote
+        // merge receipt may also contain changes this tab has never edited.
+        if (!operation.archive) {
+          this.state.bases[key] = copy(submitted);
+          this.state.acknowledged[key] = view(submitted);
+          if (this.state.regenerations[key]?.status === 'ready') {
+            this.state.regenerations[key].status = 'completed';
+            this.replacements.delete(key);
+          }
+        }
+      }
+      delete this.state.outbox[id];
+      try { this.persist(); }
+      catch (error) { this.state = deltaState(snapshot); throw error; }
+    }
+    if (retry) throw retry;
+    return sent.size;
+  }
+  resetDeltaRetries() {
+    if (!this.read || !this.isCurrent()) return;
+    for (const operation of Object.values(this.state.outbox)) {
+      if (!operation.permanent) operation.attempts = 0;
+    }
+    this.persist();
   }
   reconcile(local, cloud, deleted = [], readRevision = this.revision) {
     if (readRevision !== this.revision) return local;
@@ -275,8 +586,19 @@ export class HistorySync {
       throw error;
     }
   }
-  save(source) {
+  save(source, archived) {
     return this.enqueue(async () => {
+      if (this.read) {
+        await this.stageDeltas(source, archived);
+        const delivered = await this.deliverDeltas();
+        if (delivered && this.isCurrent()) {
+          // A newer local edit can follow the now-acknowledged intent using its
+          // actual local base without waiting for the foreground poll.
+          await this.stageDeltas(source);
+          await this.deliverDeltas();
+        }
+        return;
+      }
       await this.deliver();
       if (!this.isCurrent()) return;
       const upserts = [];
@@ -305,7 +627,7 @@ export class HistorySync {
   delete(id, clearContext = false) {
     id = String(id);
     return this.enqueue(async () => {
-      if (this.state.blocked.includes(id)) throw new HistoryConflict('HISTORY_CONFLICT');
+      if (!this.read && this.state.blocked.includes(id)) throw new HistoryConflict('HISTORY_CONFLICT');
       const previous = this.state.deleteIntents[id];
       this.state.deleteIntents[id] = { clearContext, expected: this.state.bases[id] || null };
       try { this.persist(); }
@@ -314,7 +636,7 @@ export class HistorySync {
         else delete this.state.deleteIntents[id];
         throw error;
       }
-      await this.deliverDeletes();
+      if (!this.read) await this.deliverDeletes();
     });
   }
   async deliverDeletes() {

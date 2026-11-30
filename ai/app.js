@@ -862,7 +862,7 @@ import {
   restoreLocalConversationState,
 } from './conversation-recovery.js';
 import { renderSafeMarkdown } from './safe-markdown.js?v=20261124-frost-motion-2';
-import { HistorySync, HistoryConflict, newHistoryOperationId } from './history-sync.js?v=20261124-history-sync';
+import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId } from './history-sync.js?v=20261130-history-delta';
 import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261124-history-sync';
 import {
   clearChatErrorNotices,
@@ -2691,8 +2691,16 @@ window.addEventListener("storage", event => {
     void restoreLoginState({ retainToken: true });
     return;
   }
+  const userId = getCurrentUserId();
+  if (!userId || !event.newValue) return;
+  const vault = getHistoryVault(userId);
+  if (event.key.startsWith(vault.latest.slice(0, -'latest'.length)) && ![vault.latest, vault.pointer].includes(event.key)) {
+    scheduleHistorySync(userId);
+  }
 });
 window.addEventListener("online", () => {
+  const userId = getCurrentUserId();
+  if (userId) getHistorySync(userId).resetDeltaRetries();
   resetHistoryRetry();
   void resumeHistorySync();
 });
@@ -2780,7 +2788,14 @@ function getHistorySync(userId) {
     const sync = new HistorySync({
       userId, storage: getHistoryVault(userId).syncStorage(),
       isCurrent: () => getCurrentUserId() === userId && historySessionGeneration === generation,
-      rpc: params => historyDatabaseRequest(sync, client => client.rpc("sunland_apply_conversation_patch", params)),
+      rpc: params => historyDatabaseRequest(sync, client => client.rpc("sunland_apply_conversation_delta", params)),
+      read: async cursor => {
+        const response = await historyDatabaseRequest(sync, client => client.rpc("sunland_read_conversation_delta", { p_cursor: cursor }));
+        if (sync.isCurrent() && Array.isArray(response.data?.records)) {
+          response.data.records = normalizeCloudData(response.data.records, userId);
+        }
+        return response;
+      },
     });
     sync.generation = generation;
     historySyncs.set(userId, sync);
@@ -2810,64 +2825,41 @@ async function syncFromCloudForUser(userId) {
   try {
     sync = getHistorySync(userId);
     const vault = getHistoryVault(userId);
-    try { await sync.enqueue(() => sync.deliverDeletes()); }
-    catch (error) {
-      if (!(error instanceof HistoryConflict)) throw error;
-      logHistoryFailure("deliver-conflict", error);
-    }
-    if (!sync.isCurrent()) return;
-    const readRevision = sync.revision;
-    const [{ data, error }, { data: tombstones, error: deletedError }] = await Promise.all([
-      historyDatabaseRequest(sync, client => client.from("conversations").select("data").eq("user_id", userId).maybeSingle()),
-      historyDatabaseRequest(sync, client => client.from("deleted_conversations").select("conv_id").eq("user_id", userId)),
-    ]);
-    if (!sync.isCurrent()) return;
-    if (error || deletedError) throw error || deletedError;
-    if (data && !Array.isArray(data.data)) throw new Error("invalid-history-snapshot");
-    const cloud = normalizeCloudData(data?.data || [], userId);
-    const deleted = (tombstones || []).map(row => String(row.conv_id));
-    await sync.enqueue(async () => {
-      if (readRevision !== sync.revision || !sync.isCurrent()) return;
+    const apply = () => sync.enqueue(() => {
       const current = conversations.find(row => row.id === currentId);
       const old = JSON.stringify(current);
-      const merged = sync.reconcile(conversations, cloud, deleted, readRevision);
-      const editVersion = historyEditVersion;
-      let selected;
-      let next;
-      const retained = await sync.retainLocalBranches(merged, cloud, deleted, vault.legacyBranches(),
-        id => merged.some(record => conversationIdKey(record.id) === id &&
-          requestCoordinator.activeForConversation(record.id)),
-        () => sync.isCurrent() && editVersion === historyEditVersion,
-        (records, state) => {
-          next = records.filter(conversation => !isConversationDeleted(conversation) || isConversationDeleting(conversation))
-            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-          selected = next.find(row => row.syncForkOf === conversationIdKey(currentId) &&
-            JSON.stringify(row.history) === JSON.stringify(current?.history))
-            || next.find(row => conversationIdKey(row.id) === conversationIdKey(currentId)) || next[0];
-          vault.update({records: next, currentId: selected?.id ?? null, sync: state});
-        });
-      if (!retained || !sync.isCurrent()) return;
-      vault.markLegacyBranchesRead();
-      conversations = next;
-      currentId = selected?.id ?? null;
-      renderChatList();
-      if (!selected && current) chatInner.replaceChildren();
-      if (selected && (JSON.stringify(selected) !== old || !chatInner.hasChildNodes()) &&
-          !requestCoordinator.activeForConversation(selected.id)) loadChat(selected.id, { preserveSidebar: true });
+      const busy = new Set(conversations.filter(record => requestCoordinator.activeForConversation(record.id))
+        .map(record => conversationIdKey(record.id)));
+      sync.reconcileDeltas(conversations, id => busy.has(id), (records, state) => {
+        const next = records.filter(record => !isConversationDeleted(record))
+          .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        const selected = next.find(row => conversationIdKey(row.id) === conversationIdKey(currentId)) || next[0];
+        vault.update({ records: next, currentId: selected?.id ?? null, sync: state });
+        conversations = next;
+        currentId = selected?.id ?? null;
+        renderChatList();
+        if (!selected && current) chatInner.replaceChildren();
+        if (selected && (JSON.stringify(selected) !== old || !chatInner.hasChildNodes()) &&
+            !requestCoordinator.activeForConversation(selected.id)) loadChat(selected.id, { preserveSidebar: true });
+      });
     });
+    let failure;
+    // A failed pull should not prevent uploading previously staged operations.
+    try { await sync.enqueue(() => sync.pullDeltas()); }
+    catch (error) { failure = error; }
+    await apply();
     if (!sync.isCurrent()) return;
-    // Local vault records are also a durable write source. They may be newer
-    // than the persisted RPC receipt after a reload or several quick edits.
     try {
       await sync.save(() => filterConversationsForUser(conversations, userId)
-        .filter(record => record.id !== PROFILE_META_ID && !isConversationDeleted(record)));
+        .filter(record => record.id !== PROFILE_META_ID && !isConversationDeleted(record)), vault.legacyBranches());
+      vault.markLegacyBranchesRead();
     } catch (error) {
-      if (!(error instanceof HistoryConflict)) throw error;
-      logHistoryFailure("save-conflict", error);
-      scheduleHistoryRetry();
-      return;
+      failure ||= error;
     }
+    await apply();
+    if (!sync.isCurrent()) return;
     await retryDeletedContexts(sync);
+    if (failure) throw failure;
     if (sync.isCurrent()) resetHistoryRetry();
   } catch (error) {
     if (sync ? sync.isCurrent() : getCurrentUserId() === userId) {
@@ -3569,7 +3561,8 @@ function abortMissingTarget(requestContext) {
 }
 
 function appendRequestMessage(requestContext, message) {
-  const changed = requestCoordinator.appendMessage(requestContext, message);
+  const linked = linkHistoryMessage(requestContext.history, message);
+  const changed = requestCoordinator.appendMessage(requestContext, linked);
   if (!changed) abortMissingTarget(requestContext);
   return changed;
 }
@@ -3665,7 +3658,11 @@ function addRegenerateButton(requestContext, fullText) {
             sync.markRegenerationUnknown(conversation.id, context.partialContent || "");
           }
         } catch (error) { logHistoryFailure("regeneration-checkpoint", error); }
-        finally { requestCoordinator.finish(context); updateRequestUiState(); }
+        finally {
+          requestCoordinator.finish(context);
+          updateRequestUiState();
+          if (sync.isCurrent()) scheduleHistorySync(sync.userId);
+        }
       }
     }
   };
@@ -3720,7 +3717,7 @@ async function sendSunlandMessage(requestContext) {
     }
     const saved = requestCoordinator.appendMessageWithSemanticContext(
       requestContext,
-      { role: "assistant", content: result.content },
+      linkHistoryMessage(requestContext.history, { role: "assistant", content: result.content }),
       result.semanticContextUpdate,
     );
     if (!saved.messageSaved) {
@@ -4382,6 +4379,7 @@ async function send() {
       (!requestContext.bubble?.isConnected || requestContext.status === "aborted")
     );
     requestCoordinator.finish(requestContext);
+    scheduleHistorySync(verifiedUserId);
     updateRequestUiState();
     if (requestCoordinator.size === 0) hideGlobalLoading();
     if (shouldReload && conversations.some(item => item.id === requestContext.conversationId)) {
