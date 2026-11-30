@@ -2,22 +2,41 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <script defer src="p/js/site-i18n-extra.js?v=20260904-1"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <script defer src="p/js/site-i18n-extra.js?v=announcements"></script>
   <script defer src="p/js/site-i18n.js?v=20260904-1"></script>
   <title>公告 - Sunland AI · Beta</title>
   <link rel="stylesheet" href="p/css/icons.css?v=20260829-1">
+  <link rel="stylesheet" href="ai/frost-tokens.css?v=5">
+  <link rel="stylesheet" href="ai/announcement-reminders.css">
+  <script>
+    try {
+      const savedTheme = localStorage.getItem("theme");
+      const hour = new Date().getHours();
+      document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "dark" : hour >= 18 || hour < 6);
+    } catch {}
+  </script>
   <style>
     :root { --accent:#22d3ee; --bg:#f0f7ff; --surface:rgba(255,255,255,.88); --text:#0f172a; --subtext:#64748b; --border:rgba(15,23,42,.08); }
     * { box-sizing:border-box; }
     html, body { min-height:100%; margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; }
     body::before { content:""; position:fixed; inset:0; pointer-events:none; background:radial-gradient(circle at 10% 0,rgba(34,211,238,.15),transparent 34%),radial-gradient(circle at 90% 100%,rgba(167,139,250,.12),transparent 38%); }
-    .header { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:12px; height:56px; padding:0 18px; background:rgba(240,247,255,.82); backdrop-filter:blur(16px); border-bottom:1px solid var(--border); }
+    .header { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:12px; min-height:56px; padding:env(safe-area-inset-top) max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left)); background:rgba(240,247,255,.82); backdrop-filter:blur(16px); border-bottom:1px solid var(--border); }
     .back { color:inherit; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:10px; background:rgba(34,211,238,.12); }
     .title { font-size:16px; font-weight:700; }
-    main { position:relative; max-width:720px; margin:0 auto; padding:22px 16px 48px; }
-    .intro { margin:0 0 16px; color:var(--subtext); font-size:14px; line-height:1.6; }
-    .notice { margin:0 0 12px; padding:16px; border:1px solid var(--border); border-radius:16px; background:var(--surface); box-shadow:0 10px 28px rgba(15,23,42,.05); }
+    main { position:relative; max-width:720px; margin:0 auto; padding:22px max(16px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+    .notice-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+    .intro { margin:0; color:var(--subtext); font-size:14px; line-height:1.6; }
+    .notice { margin:0 0 12px; padding:16px; box-shadow:var(--frost-glass-edge), var(--frost-shadow); }
+    .notice summary { position:relative; padding-inline-end:56px; min-height:44px; cursor:pointer; list-style:none; }
+    .notice summary::-webkit-details-marker { display:none; }
+    .notice summary::after { content:"›"; position:absolute; inset-inline-end:0; top:0; color:var(--frost-muted); font-size:20px; }
+    .notice details[open] summary::after { transform:rotate(90deg); }
+    .notice-state { position:absolute; inset-inline-end:16px; top:3px; color:var(--frost-muted); font-size:12px; }
+    .notice-unread { color:var(--frost-error); font-weight:700; }
+    .notice-unread::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; margin-inline-end:4px; vertical-align:1px; }
+    .notice-confirm { margin-top:12px; }
+    #announcementsActionStatus:not(:empty) { display:block; color:var(--frost-error); margin-bottom:12px; }
     .notice h2 { margin:0; font-size:16px; line-height:1.45; }
     .notice time { display:block; margin-top:7px; color:var(--subtext); font-size:12px; }
     .notice p { margin:12px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:14px; }
@@ -25,19 +44,24 @@
     .retry { margin-top:12px; border:1px solid rgba(14,154,167,.35); border-radius:10px; padding:8px 14px; background:transparent; color:#087d88; font:inherit; cursor:pointer; }
     html.dark, body.dark { --bg:#020617; --surface:rgba(15,23,42,.82); --text:#e2e8f0; --subtext:#94a3b8; --border:rgba(226,232,240,.12); }
     html.dark .header { background:rgba(2,6,23,.82); }
-    @media (max-width:480px) { main { padding:18px 12px 34px; } .header { padding:0 14px; } }
+    @media (max-width:480px) { main { padding-top:18px; } }
   </style>
 </head>
-<body>
+<body class="frost-tool">
   <header class="header">
     <a class="back" href="ai_settings.html" aria-label="返回设置">←</a>
     <div class="title">公告</div>
   </header>
   <main>
-    <p class="intro">这里仅展示当前有效的服务公告。</p>
-    <div id="announcements" class="status" role="status" aria-live="polite">正在加载公告…</div>
+    <div class="notice-toolbar">
+      <p class="intro">这里仅展示当前有效的服务公告。</p>
+      <button id="announcementsReadAll" class="announcement-action" type="button" hidden>全部标为已读</button>
+    </div>
+    <span id="announcementsActionStatus" role="status"></span>
+    <div id="announcements" class="status" aria-live="polite">正在加载公告…</div>
   </main>
   <script src="p/vendor/supabase-2.110.7.js"></script>
+  <script src="ai/database-token-client.js"></script>
   <script type="module" src="ai/maintenance.js?v=20260905-1"></script>
   <script type="module" src="ai/announcements.js"></script>
 </body>
