@@ -1,5 +1,11 @@
+import LZString from '../p/vendor/lz-string-1.5.0.mjs';
+
 // Each document owns a different durable key. Another tab can never replace it.
 const copy = value => JSON.parse(JSON.stringify(value));
+const compressedPrefix = 'lz1:';
+const encode = text => compressedPrefix + LZString.compressToUTF16(text);
+const decode = text => text.startsWith(compressedPrefix)
+  ? LZString.decompressFromUTF16(text.slice(compressedPrefix.length)) : text;
 export const vaultPrefix = owner => 'sunland_history_v1_' + encodeURIComponent(owner) + '_';
 export function storedHistoryAttachments(entry,owner) {
   if (!entry || entry.ownerId !== owner) throw new Error('附件归属无效');
@@ -68,7 +74,7 @@ export class HistoryVault {
     if (!key.startsWith(vaultPrefix(this.owner)) || key === this.pointer || key === this.latest) return null;
     const text = this.storage.getItem(key);
     if (text == null) return null;
-    const value = JSON.parse(text);
+    const value = JSON.parse(decode(text));
     if (value.owner !== this.owner) return null;
     if (!value.branchId || !Number.isInteger(value.revision)) throw new Error('分支归属无效');
     validateRecords(value.records, this.owner);
@@ -79,11 +85,46 @@ export class HistoryVault {
     const next = {...copy(this.snapshot), ...copy(changes), revision: this.snapshot.revision + 1};
     validateRecords(next.records, this.owner);
     // Commit the entire snapshot before mutating in-memory state.
-    this.storage.setItem(this.key, JSON.stringify(next)); this.snapshot = next;
+    this.write(JSON.stringify(next)); this.snapshot = next;
     try { this.tabStorage.setItem(this.pointer, this.key); }
     catch { /* The durable branch remains available. */ }
     try { this.storage.setItem(this.latest, this.key); }
     catch { /* The durable branch remains available. */ }
+  }
+  write(text) {
+    if (!this.compressed) {
+      try {
+        this.storage.setItem(this.key, text);
+        return;
+      } catch (error) {
+        if (error?.name !== 'QuotaExceededError') throw error;
+      }
+    }
+    const compact = encode(text);
+    const value = compact.length < text.length ? compact : text;
+    try {
+      this.storage.setItem(this.key, value);
+    } catch (error) {
+      if (error?.name !== 'QuotaExceededError') throw error;
+      this.compactBranches();
+      this.storage.setItem(this.key, value);
+    }
+    this.compressed = true;
+  }
+  compactBranches() {
+    const prefix = vaultPrefix(this.owner);
+    for (let index = 0; index < this.storage.length; index++) {
+      const key = this.storage.key(index);
+      if (!key?.startsWith(prefix) || [this.key, this.pointer, this.latest].includes(key)) continue;
+      const text = this.storage.getItem(key);
+      if (!text?.startsWith('{')) continue;
+      let branch;
+      try { branch = this.read(key); } catch { continue; }
+      if (!branch || key !== prefix + branch.branchId) continue;
+      const compact = encode(text);
+      if (compact.length >= text.length || this.storage.getItem(key) !== text) continue;
+      this.storage.setItem(key, compact);
+    }
   }
   syncStorage() {
     return {
