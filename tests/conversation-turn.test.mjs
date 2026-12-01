@@ -159,3 +159,30 @@ test('first managed title uses the existing endpoint and fences the rename by th
     'owner',
   ]);
 });
+
+test('the same unaccepted turn restores its draft again on the next send attempt', () => {
+  const app = readFileSync(new URL('../ai/app.js', import.meta.url), 'utf8');
+  const code = app.slice(app.indexOf('const restoredTurnDrafts'), app.indexOf('function addCanonicalRegenerateButton'));
+  const vault = { snapshot: {}, update(patch) { Object.assign(this.snapshot, patch); } };
+  const input = { value: '', dispatchEvent() {} };
+  const conversation = { id: 'thread', accepted: false };
+  const context = vm.createContext({
+    Event, input, currentId: conversation.id, getCurrentUserId: () => 'owner',
+    belongsToCurrentConversationNamespace: () => true, getHistoryVault: () => vault,
+    historyHasTurnMessage: record => record.accepted, logHistoryFailure: (_, error) => { throw error; },
+  });
+  vm.runInContext(code, context);
+  const request = { userId: 'owner', conversationId: conversation.id, turn: {
+    requestId: 'same-operation', wire: { message_id: 'same-message', parent_id: 'parent' },
+  } };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    context.persistTurnDraft(request, '待发送');
+    input.value = '';
+    context.restoreTurnDraft(conversation);
+    assert.equal(input.value, '待发送');
+  }
+  conversation.accepted = true;
+  context.restoreTurnDraft(conversation);
+  assert.equal(input.value, '');
+  assert.equal(vault.snapshot.turnDrafts.thread, undefined);
+});

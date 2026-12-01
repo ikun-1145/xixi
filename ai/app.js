@@ -3583,6 +3583,7 @@ function persistTurnDraft(requestContext, text) {
       parentId: turn.wire.parent_id, text };
   }
   vault.update({ turnDrafts: drafts });
+  restoredTurnDrafts.delete(turn.requestId);
 }
 
 function restoreTurnDraft(conversation) {
