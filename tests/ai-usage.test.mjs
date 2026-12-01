@@ -32,7 +32,7 @@ function harness() {
     window: { SunlandProPayment: {
       captureRequest: () => ({}),
       isCurrent: () => true,
-      applyMembership: isPro => { memberships.push(isPro); },
+      applyUsage: usage => { memberships.push(usage.isPro); },
     } },
   });
   vm.runInContext(app.slice(app.indexOf('let usageVersion = 0;'), app.indexOf('async function checkActivation()')), context);

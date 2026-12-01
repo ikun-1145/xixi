@@ -195,7 +195,7 @@ test("settings restores its support card on confirmed Free and keeps its Pro car
   const settings = readFileSync(new URL("../ai_settings.html", import.meta.url), "utf8");
   const document = new JSDOM(settings).window.document;
   const { api } = loadPaymentModule();
-  const render = settings.slice(settings.indexOf("    function renderActivated()"), settings.indexOf("    async function recheckSettingsPayment()"));
+  const render = settings.slice(settings.indexOf("    function renderActivated("), settings.indexOf("    async function recheckSettingsPayment()"));
   vm.runInNewContext(render, { document, window: { SunlandProPayment: api }, updateProSupportLink() {} });
   api.setIdentity("A", null);
   api.applyMembership(true, api.captureRequest());

@@ -1445,7 +1445,7 @@ body.dark .avatar-upload-hint {
   <script src="/p/vendor/supabase-2.110.7.js"></script>
   <script type="module" src="ai/maintenance.js?v=20260905-1"></script>
   <script src="/ai/database-token-client.js"></script>
-  <script src="/ai/pro-payment.js?v=20261002-waffo-prod"></script>
+  <script src="/ai/pro-payment.js?v=20261201-pro-gift"></script>
   <script>
     window._supabaseClient = window._supabaseClient || window.supabase.createClient(
       "https://klyrasrqgxijwrxuoevj.supabase.co",
@@ -1754,7 +1754,7 @@ async function editNickname() {
       };
     }
 
-    function renderActivated() {
+    function renderActivated(snapshot) {
       // 头像徽章
       const badge = document.getElementById("heroBadge");
       badge.innerHTML = '<span class="ui-svg-icon icon-gem" aria-hidden="true"></span>Pro 会员';
@@ -1772,12 +1772,23 @@ async function editNickname() {
           </div>
         </div>
       `;
+      if (snapshot.proExpiresAt) {
+        const text = window.SunlandProPayment.text;
+        const locale = window.SiteI18n?.getLanguage?.() || "zh";
+        badge.lastChild.textContent = text("timedPro");
+        proCard.querySelector(".activated-text").textContent = text("timedPro");
+        const minutes = Math.ceil(Math.max(0, snapshot.timedDeadline - Date.now()) / 60000);
+        const units = [["day", Math.floor(minutes / 1440)], ["hour", Math.floor(minutes / 60) % 24], ["minute", minutes % 60]];
+        const duration = units.map(([unit, value]) => new Intl.NumberFormat(locale, { style: "unit", unit }).format(value)).join(" ");
+        proCard.querySelector(".activated-sub").textContent =
+          `${text("expires")}: ${new Date(snapshot.proExpiresAt).toLocaleString(locale)} · ${text("remaining")}: ${duration}`;
+      }
     }
 
     const originalProCard = Array.from(document.getElementById("proCard").childNodes, node => node.cloneNode(true));
     const originalBadge = document.getElementById("heroBadge").cloneNode(true);
     window.SunlandProPayment.subscribe(snapshot => {
-      if (snapshot.state === "PRO") { renderActivated(); return; }
+      if (snapshot.state === "PRO") { renderActivated(snapshot); return; }
       const card = document.getElementById("proCard");
       if (card.classList.contains("activated")) {
         card.classList.remove("activated");
@@ -1876,7 +1887,7 @@ async function editNickname() {
           headers: { ...init.headers, Authorization: "Bearer " + token },
         }), userId);
         if (getUserFromToken()?.id !== userId || version !== settingsUsageVersion || !payment.isCurrent(membershipRequest)) return;
-        payment.applyMembership(usage.isPro, membershipRequest);
+        payment.applyUsage(usage, membershipRequest);
       } catch {
         if (getUserFromToken()?.id !== userId || version !== settingsUsageVersion) return;
         payment.markUnavailable(membershipRequest);
