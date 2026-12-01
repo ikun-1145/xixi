@@ -2664,7 +2664,9 @@ async function restoreBranchForCurrentUser(conversation, index) {
       return;
     }
     if (!response?.ok) throw Object.assign(new Error("branch-restore-unavailable"), { status: response?.status });
-    vault.update({ branchSelection: command.target_id });
+    const restored = await response.json().catch(() => null);
+    if (!sync.isCurrent()) return;
+    vault.update({ branchSelection: restored?.record?.id ?? command.target_id });
     await syncFromCloud();
     if (sync.isCurrent() && vault.snapshot.branchSelection) scheduleHistorySync(owner);
   } catch (error) {

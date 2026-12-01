@@ -466,7 +466,7 @@ test('branch recovery keeps the same operation and target across an uncertain re
         remote.cursor++;
         throw new DOMException('unknown reply after commit', 'TimeoutError');
       }
-      return { ok: true };
+      return Response.json({ record: { id: operations[0].target_id } });
     };
   }
   attach(initial);
@@ -476,6 +476,8 @@ test('branch recovery keeps the same operation and target across an uncertain re
   attach(restarted);
   await restarted.context.restoreBranchForCurrentUser(source, 0);
   assert.deepEqual(operations, [operations[0], operations[0]]);
+  await restarted.context.restoreBranchForCurrentUser(source, 0);
+  assert.notEqual(operations[2].target_id, operations[0].target_id);
   assert.equal(operations[0].action, 'restore_branch');
   assert.equal(operations[0].branch, 0);
   assert.equal(operations[0].expected_revision, '42');
