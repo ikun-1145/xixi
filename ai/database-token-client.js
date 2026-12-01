@@ -93,14 +93,14 @@
     return validateDatabaseToken(data, userId).token;
   }
 
-  async function get(expectedUserId = null) {
+  async function get(expectedUserId = null, minimumLifetimeMs = 60_000) {
     const appToken = localStorage.getItem("token");
     const appClaims = payload(appToken);
     const userId = appClaims?.id || appClaims?.sub;
     if (expectedUserId && expectedUserId !== userId) throw new Error("database-token-identity-changed");
     if (!appToken || !userId) return null;
     if (cached?.userId === userId && cached.appToken === appToken &&
-        cached.expiresAt > Date.now() + 60_000) return cached.token;
+        cached.expiresAt > Date.now() + minimumLifetimeMs) return cached.token;
     if (pending?.appToken !== appToken || pending?.expectedUserId !== expectedUserId) {
       const request = requestToken(appToken, Boolean(expectedUserId), generation).finally(() => {
         if (pending?.request === request) pending = null;

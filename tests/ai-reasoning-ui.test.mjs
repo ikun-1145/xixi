@@ -36,7 +36,7 @@ test("blank or untrusted reasoning metadata is ignored", () => {
 
 test("deep thinking defaults off and resets for a new chat", () => {
   assert.match(aiApp, /let deepMode = false;/u);
-  assert.match(aiApp, /function createNewChat\(\)[\s\S]*?deepMode = false;[\s\S]*?updateDeepButton\(\);/u);
+  assert.match(aiApp, /function createNewChat\(event\)[\s\S]*?deepMode = false;[\s\S]*?updateDeepButton\(\);/u);
   assert.match(aiHtml, /id="deepBtn" class="mini-btn"[^>]*aria-pressed="false"/u);
   assert.doesNotMatch(aiHtml, /id="deepBtn" class="[^"]*\bactive\b/u);
   assert.match(aiApp, /btn\.setAttribute\("aria-pressed", String\(enabled\)\)/u);

@@ -1,8 +1,7 @@
 export function getAssistantReasoning(message) {
-  if (message?.role !== "assistant" || typeof message.reasoningContent !== "string") {
-    return "";
-  }
-  return message.reasoningContent.trim() ? message.reasoningContent : "";
+  if (message?.role !== "assistant") return "";
+  const content = message.reasoningContent ?? message.reasoning;
+  return typeof content === "string" && content.trim() ? content : "";
 }
 
 export function createAssistantHistoryMessage(content, reasoningContent = "") {

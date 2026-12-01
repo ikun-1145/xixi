@@ -84,7 +84,7 @@
 <script src="p/vendor/marked-18.0.6.umd.js"></script>
 <script src="p/vendor/dompurify-3.4.12.min.js"></script>
 <script src="p/vendor/supabase-2.110.7.js"></script>
-<script src="ai/database-token-client.js?v=20261124-history-sync"></script>
+<script src="ai/database-token-client.js?v=20261201-authoritative-history"></script>
 <script src="ai/pro-payment.js?v=20261002-waffo-prod"></script>
 <link rel="preload" href="https://cdn.jsdelivr.net/npm/highlight.js/styles/github.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
 <script async src="https://cdn.jsdelivr.net/npm/highlight.js/highlight.min.js"></script>
@@ -686,7 +686,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=20261130-history-delta";
+  appScript.src = "ai/app.js?v=20261201-authoritative-history";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });
