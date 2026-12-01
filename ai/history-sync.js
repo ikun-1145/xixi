@@ -155,7 +155,22 @@ export class HistorySync {
     try {
       if (data.reset) this.state.incoming = Object.create(null);
       for (const record of data.records) {
-        if (record?.id != null && this.project(record)) this.state.incoming[String(record.id)] = copy(record);
+        if (record?.id == null || !this.project(record)) continue;
+        const id = String(record.id);
+        this.state.incoming[id] = copy(record);
+        if (record.authority) {
+          const intent = this.state.deleteIntents[id];
+          if (intent && !intent.managed) {
+            intent.managed = true;
+            intent.operationId = newHistoryOperationId();
+          }
+          for (const operation of Object.values(this.state.outbox)) {
+            if (!operation.legacy && operationKeys(operation).includes(id)) {
+              if (operation.upserts.length) operation.permanent = true;
+              else delete this.state.outbox[operation.id];
+            }
+          }
+        }
       }
       for (const id of data.deleted) this.markDeltaDeleted(id);
       this.state.cursor = data.cursor;
@@ -204,7 +219,7 @@ export class HistorySync {
       if (!raw) continue;
       const record = records.get(id), projected = this.project(raw);
       if (!projected) continue;
-      if (record && !equal(view(record), this.state.acknowledged[id]) &&
+      if (!projected.authority && record && !equal(view(record), this.state.acknowledged[id]) &&
           !equal(view(record), view(projected))) continue;
       const localSystem = record?.history.filter(message => message.role === 'system') || [];
       if (localSystem.length && !projected.history.some(message => message.role === 'system')) {
@@ -261,8 +276,12 @@ export class HistorySync {
         for (const item of pending.deletes) pendingDeletes.add(String(item.id));
       }
       for (const [id, intent] of Object.entries(old?.deleteIntents || {})) {
-        if (!pendingDeletes.has(id)) await this.stageDelta([], [{ id, expected_record: intent.expected ?? null }],
-          intent.clearContext ? id : null, { archive });
+        if (intent.managed) {
+          if (!deleted.includes(id)) deleteIntents[id] ||= copy(intent);
+        } else if (!pendingDeletes.has(id)) {
+          await this.stageDelta([], [{ id, expected_record: intent.expected ?? null }],
+            intent.clearContext ? id : null, { archive });
+        }
       }
     };
     const snapshot = copy(this.state);
@@ -280,7 +299,8 @@ export class HistorySync {
           const id = String(original.id);
           const intent = previous?.regenerations?.[id];
           const record = this.project(intent?.status === 'ready' ? intent.result : original);
-          if (!record || id === '__xixi_user_profile__' || deleted.includes(id) ||
+          if (!record || record.authority || this.state.incoming[id]?.authority || bases[id]?.authority ||
+              id === '__xixi_user_profile__' || deleted.includes(id) ||
               previous?.deleted?.includes(id) || !hasConversationStarted(record) ||
               containsDeviceOnlyAttachments(record) || equal(previous?.acknowledged?.[id], view(record))) continue;
           const earlier = Object.values(previous?.outbox || {}).reverse()
@@ -295,13 +315,15 @@ export class HistorySync {
       }
       const active = new Set(Object.values(outbox).filter(entry => !entry.permanent).flatMap(operationKeys));
       for (const [id, intent] of Object.entries(deleteIntents)) {
+        if (intent.managed) continue;
         if (Object.values(outbox).some(entry => entry.deletes.some(item => String(item.id) === id))) continue;
         await this.stageDelta([], [{ id, expected_record: intent.expected ?? null }], intent.clearContext ? id : null);
       }
       for (const record of source()) {
         const id = String(record.id);
         const intent = regenerations[id];
-        if (id === '__xixi_user_profile__' || deleteIntents[id] || deleted.includes(id) || active.has(id) ||
+        if (record.authority || this.state.incoming[id]?.authority || bases[id]?.authority ||
+            id === '__xixi_user_profile__' || deleteIntents[id] || deleted.includes(id) || active.has(id) ||
             ['pending', 'unknown'].includes(intent?.status) || containsDeviceOnlyAttachments(record) ||
             (!bases[id] && !hasConversationStarted(record)) || equal(acknowledged[id], view(record))) continue;
         await this.stageDelta([{ expected_record: (intent?.status === 'ready' ? intent.expected : bases[id]) ?? null,
@@ -624,19 +646,20 @@ export class HistorySync {
       if (conflicted) throw new HistoryConflict('HISTORY_CONFLICT');
     });
   }
-  delete(id, clearContext = false) {
+  delete(id, clearContext = false, managed = false) {
     id = String(id);
     return this.enqueue(async () => {
       if (!this.read && this.state.blocked.includes(id)) throw new HistoryConflict('HISTORY_CONFLICT');
       const previous = this.state.deleteIntents[id];
-      this.state.deleteIntents[id] = { clearContext, expected: this.state.bases[id] || null };
+      this.state.deleteIntents[id] = { clearContext, expected: this.state.bases[id] || null,
+        ...(managed ? { managed, operationId: previous?.operationId ?? newHistoryOperationId() } : {}) };
       try { this.persist(); }
       catch (error) {
         if (previous) this.state.deleteIntents[id] = previous;
         else delete this.state.deleteIntents[id];
         throw error;
       }
-      if (!this.read) await this.deliverDeletes();
+      if (!this.read && !managed) await this.deliverDeletes();
     });
   }
   async deliverDeletes() {

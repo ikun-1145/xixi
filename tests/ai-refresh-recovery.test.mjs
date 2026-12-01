@@ -274,7 +274,7 @@ test('bootstrap initializes every recovery state before checkLogin can call load
   assert.doesNotMatch(bootstrapBlock, /setTimeout/);
   assert.match(aiApp, /function startAccountBanRealtime\(userId\)/);
   assert.match(aiApp, /event:\s*"\*"[\s\S]*?table:\s*"user_profiles"/);
-  assert.match(aiApp, /filter:\s*`user_id=eq\.\$\{userId\}`/);
+  assert.match(aiApp, /const filter = `user_id=eq\.\$\{userId\}`/);
   assert.match(aiApp, /showBannedAccountOverlay\(profile\.ban_reason\)/);
   assert.match(aiApp, /select\("avatar_url, avatar_path, name, pro, is_banned, ban_reason"\)/);
   assert.match(aiApp, /cloudSyncRequest\?\.userId === userId/);

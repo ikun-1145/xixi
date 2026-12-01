@@ -94,7 +94,7 @@ function runtime(remote, local = storage({ token: 'app-user' }), tab = storage()
   const context = vm.createContext({
     localStorage: local, sessionStorage: tab, navigator: { onLine: true },
     historySessionGeneration: 1, conversations: [], currentId: null,
-    AbortSignal, HistorySync, HistoryVault, HistoryConflict, PROFILE_META_ID: '__xixi_user_profile__',
+    AbortSignal, HistorySync, HistoryVault, HistoryConflict, uiText: text => text, PROFILE_META_ID: '__xixi_user_profile__',
     Date: { now: () => now }, Math: { min: Math.min, random: () => 0, round: Math.round },
     setTimeout: (callback, wait) => { timers.set(++timerId, { callback, wait }); return timerId; },
     clearTimeout: timer => timers.delete(timer),
@@ -105,7 +105,7 @@ function runtime(remote, local = storage({ token: 'app-user' }), tab = storage()
         clear: () => { databaseToken = 'db-user-2'; },
       },
     },
-    getCurrentUserId: () => 'user',
+    getCurrentUserId: () => 'user', startAccountBanRealtime: () => {},
     console: { warn: (...args) => logs.push(args) },
     createHistoryClient: accessToken => remote.createClient(accessToken),
     normalizeCloudData: rows => rows,
@@ -385,4 +385,102 @@ test('a clean local history adopts the canonical provider while retaining the ot
   assert.deepEqual(cached.history, canonical.history);
   assert.deepEqual(cached.history_branches, canonical.history_branches);
   assert.equal(remote.operations.length, 0);
+});
+
+test('managed records adopt server state while sending a persisted deletion only to the Worker', async () => {
+  const remote = server(), browser = runtime(remote);
+  const canonical = { ...conversation('managed'), authority: true };
+  remote.rows = [canonical];
+  remote.cursor++;
+  await browser.context.syncFromCloud();
+  browser.context.conversations = [{ ...canonical, title: 'stale local change' }];
+  browser.context.saveConversations();
+  await browser.context.syncFromCloud();
+  assert.deepEqual(remote.operations, []);
+  browser.context.navigator.onLine = false;
+  await browser.context.getHistorySync('user').delete(canonical.id, false, true);
+  const restarted = runtime(remote, browser.local, browser.tab);
+  const operation = restarted.context.getHistorySync('user').state.deleteIntents[canonical.id];
+  const workerCalls = [];
+  restarted.context.getCurrentVerifiedIdentity = () => ({ userId: 'user' });
+  restarted.context.getVerifiedUserId = identity => identity?.userId;
+  restarted.context.getVerifiedToken = () => 'app-user';
+  restarted.context.authenticatedFetch = async (url, init, _retried, auth) => {
+    workerCalls.push([url, JSON.parse(init.body), auth.userId]);
+    remote.rows = [];
+    remote.deleted.push(canonical.id);
+    remote.cursor++;
+    return { ok: true };
+  };
+  await restarted.context.syncFromCloud();
+  assert.deepEqual(workerCalls, [['https://api.sunland.dev/v1/conversations/operation', {
+    action: 'delete', conversation_id: canonical.id, operation_id: operation.operationId,
+  }, 'user']]);
+  assert.deepEqual(restarted.context.getHistoryVault('user').snapshot.records, []);
+  assert.deepEqual(remote.operations, []);
+});
+
+test('queued legacy delete upgrades to the Worker if another device makes the chat authoritative', async () => {
+  const remote = server(), browser = runtime(remote);
+  const legacy = conversation('legacy');
+  remote.rows = [legacy];
+  remote.cursor++;
+  await browser.context.syncFromCloud();
+  await browser.context.getHistorySync('user').delete(legacy.id);
+  remote.rows = [{ ...legacy, authority: true }];
+  remote.cursor++;
+  const calls = [];
+  browser.context.getCurrentVerifiedIdentity = () => ({ userId: 'user' });
+  browser.context.getVerifiedUserId = identity => identity?.userId;
+  browser.context.getVerifiedToken = () => 'app-user';
+  browser.context.authenticatedFetch = async (_url, init) => {
+    calls.push(JSON.parse(init.body));
+    return { ok: true };
+  };
+  await browser.context.syncFromCloud();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].action, 'delete');
+  assert.equal(calls[0].conversation_id, legacy.id);
+  assert.equal(typeof calls[0].operation_id, 'string');
+  assert.deepEqual(remote.operations, []);
+});
+
+test('branch recovery keeps the same operation and target across an uncertain response and selects the server copy', async () => {
+  const remote = server(), initial = runtime(remote);
+  const source = { ...conversation('main path'), authority: true, history_revision: '42',
+    history_branches: [[{ id: 'branch-user', parent_id: null, role: 'user', content: 'preserved branch' }]] };
+  remote.rows = [source];
+  remote.cursor++;
+  const operations = [];
+  function attach(runtime) {
+    runtime.context.getCurrentVerifiedIdentity = () => ({ userId: 'user' });
+    runtime.context.getVerifiedUserId = identity => identity?.userId;
+    runtime.context.getVerifiedToken = () => 'app-user';
+    runtime.context.belongsToCurrentConversationNamespace = (record, owner) => record.userId === owner;
+    runtime.context.newHistoryOperationId = () => crypto.randomUUID();
+    runtime.context.authenticatedFetch = async (_url, init) => {
+      const command = JSON.parse(init.body);
+      operations.push(command);
+      if (operations.length === 1) {
+        remote.rows.push({ ...source, id: command.target_id, history: source.history_branches[0], history_branches: [], syncForkOf: source.id });
+        remote.cursor++;
+        throw new DOMException('unknown reply after commit', 'TimeoutError');
+      }
+      return { ok: true };
+    };
+  }
+  attach(initial);
+  await initial.context.syncFromCloud();
+  await initial.context.restoreBranchForCurrentUser(source, 0);
+  const restarted = runtime(remote, initial.local, initial.tab);
+  attach(restarted);
+  await restarted.context.restoreBranchForCurrentUser(source, 0);
+  assert.deepEqual(operations, [operations[0], operations[0]]);
+  assert.equal(operations[0].action, 'restore_branch');
+  assert.equal(operations[0].branch, 0);
+  assert.equal(operations[0].expected_revision, '42');
+  assert.equal(restarted.context.currentId, operations[0].target_id);
+  assert.deepEqual(restarted.context.getHistoryVault('user').snapshot.records.find(row => row.id === operations[0].target_id).history,
+    source.history_branches[0]);
+  assert.deepEqual(remote.operations, []);
 });

@@ -100,6 +100,6 @@ test("AI runtime subscribes to the current profile and renders a safe full-scree
   assert.match(overlay, /textContent\s*=\s*uiText\("警告：当前账号已被封禁，无法继续使用。"\)/u);
   assert.match(overlay, /normalizeAccountBanReason\(reason\)/u);
   assert.doesNotMatch(overlay, /reasonBlock\.innerHTML|reason\.innerHTML/u);
-  assert.match(aiApp, /supabase\.realtime\.setAuth\(databaseToken\)/u);
-  assert.match(aiApp, /table:\s*"user_profiles"[\s\S]*?filter:\s*`user_id=eq\.\$\{userId\}`/u);
+  assert.match(aiApp, /await supabase\.realtime\?\.setAuth\?\.\(next\)/u);
+  assert.match(aiApp, /const filter = `user_id=eq\.\$\{userId\}`[\s\S]*?table:\s*"user_profiles", filter/u);
 });
