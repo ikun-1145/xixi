@@ -159,9 +159,10 @@ test("a stalled intent times out and its late response cannot open checkout", as
 });
 
 
-test("settings keeps the public pricing information link without a purchase button", () => {
+test("settings links to pricing without starting checkout", () => {
   const settings = readFileSync(new URL("../ai_settings.html", import.meta.url), "utf8");
   assert.match(settings, /<a href="pricing\.html">付费说明<\/a>/);
+  assert.match(settings, /id="settingsPurchasePro" href="pricing\.html"/);
   assert.doesNotMatch(settings, /onclick="upgrade\(\)"/);
 });
 
@@ -191,19 +192,27 @@ test("checkout rejects an old A response after A to B to A even with the same cr
   assert.equal(saved.size, 0);
 });
 
-test("settings restores its support card on confirmed Free and keeps its Pro card on temporary errors", () => {
+test("settings distinguishes free, timed and permanent Pro through status refreshes", () => {
   const settings = readFileSync(new URL("../ai_settings.html", import.meta.url), "utf8");
   const document = new JSDOM(settings).window.document;
   const { api } = loadPaymentModule();
   const render = settings.slice(settings.indexOf("    function renderActivated("), settings.indexOf("    async function recheckSettingsPayment()"));
   vm.runInNewContext(render, { document, window: { SunlandProPayment: api }, updateProSupportLink() {} });
   api.setIdentity("A", null);
+  api.applyUsage({ isPro: true, membershipType: "timed", serverTime: "2026-12-01T12:00:00Z",
+    proExpiresAt: "2027-12-01T12:00:00Z" }, api.captureRequest());
+  assert.equal(document.getElementById("heroBadge").textContent, "限时 Pro");
+  assert.match(document.getElementById("membershipUsage").textContent, /有效期内无限次对话/);
+  assert.equal(document.getElementById("settingsPurchasePro").textContent, "升级为永久 Pro");
   api.applyMembership(true, api.captureRequest());
   assert.equal(document.getElementById("proCard").classList.contains("activated"), true);
+  assert.equal(document.getElementById("settingsPurchasePro"), null);
   api.markUnavailable();
   assert.equal(document.getElementById("proCard").classList.contains("activated"), true);
   api.applyMembership(false, api.captureRequest());
   assert.equal(document.getElementById("proCard").classList.contains("activated"), false);
+  assert.equal(document.getElementById("heroBadge").textContent, "免费用户");
+  assert.equal(document.getElementById("settingsPurchasePro").textContent, "购买 Pro");
   assert.ok(document.getElementById("proSupportLink"));
   assert.ok(document.getElementById("proRecheckBtn"));
 });
