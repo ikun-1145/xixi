@@ -857,7 +857,7 @@ import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId
 import {
   conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
 } from './conversation-turn.js?v=20261201-authoritative-history';
-import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261124-history-sync';
+import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261201-storage-quota';
 import {
   clearChatErrorNotices,
   showChatErrorNotice,
