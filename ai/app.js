@@ -354,7 +354,7 @@ async function authenticatedFetch(url, init = {}, _retried = false, requestIdent
   return res;
 }
 
-async function apiFetch(body, _retried = false, signal = undefined, traceContext = null) {
+async function apiFetch(body, _retried = false, signal = undefined, traceContext = null, requestIdentity = null) {
   const traceparent = traceparentFor("api-worker", traceContext);
   return authenticatedFetch("https://api.sunland.dev", {
     method: "POST",
@@ -364,7 +364,7 @@ async function apiFetch(body, _retried = false, signal = undefined, traceContext
     },
     body: JSON.stringify({ ...body, request_id: body.request_id ?? newHistoryOperationId() }),
     signal,
-  }, _retried);
+  }, _retried, requestIdentity);
 }
 function applyAutoTheme() {
   const hour = new Date().getHours();
@@ -845,7 +845,7 @@ import {
 import {
   createAssistantHistoryMessage,
   getAssistantReasoning,
-} from './reasoning.js?v=20260822-4';
+} from './reasoning.js?v=20261201-authoritative-history';
 import { installSidebarTouchScrollGuard } from './sidebar-touch.js?v=20260822-1';
 import {
   filterConversationsForUser,
@@ -853,7 +853,10 @@ import {
   restoreLocalConversationState,
 } from './conversation-recovery.js';
 import { renderSafeMarkdown } from './safe-markdown.js?v=20261124-frost-motion-2';
-import { HistorySync, HistoryConflict, newHistoryOperationId } from './history-sync.js?v=20261124-history-sync';
+import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId } from './history-sync.js?v=20261201-authoritative-history';
+import {
+  conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
+} from './conversation-turn.js?v=20261201-authoritative-history';
 import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261124-history-sync';
 import {
   clearChatErrorNotices,
@@ -973,6 +976,10 @@ const PROFILE_CACHE_PREFIX = "xixi_profile_";
 let accountBanRealtimeChannel = null;
 let accountBanRealtimeUserId = null;
 let accountBanRealtimeStart = null;
+let accountRealtimeRefreshTimer;
+let accountRealtimeReconnectTimer;
+let accountRealtimeReconnectAttempts = 0;
+let accountRealtimeAuth = Promise.resolve();
 let accountBanned = false;
 
 function normalizeAccountBanReason(value) {
@@ -1065,11 +1072,14 @@ function showBannedAccountOverlay(reason) {
   overlay.focus({ preventScroll: true });
 }
 
-function stopAccountBanRealtime() {
+function stopAccountBanRealtime(resetRetry = true) {
   const channel = accountBanRealtimeChannel;
   accountBanRealtimeChannel = null;
   accountBanRealtimeUserId = null;
   accountBanRealtimeStart = null;
+  clearTimeout(accountRealtimeRefreshTimer);
+  clearTimeout(accountRealtimeReconnectTimer);
+  if (resetRetry) accountRealtimeReconnectAttempts = 0;
   if (!channel) return;
   if (typeof supabase?.removeChannel === "function") {
     void supabase.removeChannel(channel);
@@ -1080,61 +1090,78 @@ function stopAccountBanRealtime() {
 
 async function startAccountBanRealtime(userId) {
   const generation = sessionGeneration;
-  if (
-    accountBanned ||
-    !userId ||
-    supabase?.__offline ||
-    typeof supabase?.channel !== "function"
-  ) return;
+  const isCurrent = () => generation === sessionGeneration && getCurrentUserId() === userId && !accountBanned;
+  if (!userId || !isCurrent() || supabase?.__offline || typeof supabase?.channel !== "function" ||
+      navigator.onLine === false) return;
   if (accountBanRealtimeUserId === userId && accountBanRealtimeChannel) return;
   if (accountBanRealtimeStart?.userId === userId) return accountBanRealtimeStart.promise;
 
+  clearTimeout(accountRealtimeReconnectTimer);
   const start = { userId, promise: null };
+  let token;
+  const authenticate = async () => {
+    const next = await window.SunlandDatabaseToken?.get?.(userId, 5 * 60_000);
+    if (!isCurrent()) return;
+    if (!next) throw new Error("realtime-database-token-unavailable");
+    if (next === token) return;
+    const applyAuth = accountRealtimeAuth.then(async () => {
+      if (isCurrent()) await supabase.realtime?.setAuth?.(next);
+    });
+    accountRealtimeAuth = applyAuth.catch(() => {});
+    await applyAuth;
+    token = next;
+  };
+  const reconnect = error => {
+    if (!isCurrent()) return;
+    stopAccountBanRealtime(false);
+    console.warn("账号实时订阅不可用，将重连并轮询:", error?.code || error?.name || error);
+    scheduleHistorySync(userId);
+    const delay = Math.min(60_000, 1000 * 2 ** Math.min(accountRealtimeReconnectAttempts++, 6));
+    accountRealtimeReconnectTimer = setTimeout(() => {
+      if (isCurrent()) void startAccountBanRealtime(userId);
+    }, delay);
+  };
   start.promise = (async () => {
-    const databaseToken = await window.SunlandDatabaseToken?.get?.();
-    if (!databaseToken || generation !== sessionGeneration || getCurrentUserId() !== userId || accountBanned) return;
+    await authenticate();
+    if (!isCurrent() || accountBanRealtimeStart !== start) return;
 
-    if (typeof supabase.realtime?.setAuth === "function") {
-      supabase.realtime.setAuth(databaseToken);
-    }
-
+    const filter = `user_id=eq.${userId}`;
+    const changed = () => { if (isCurrent()) scheduleHistorySync(userId); };
     const channel = supabase
       .channel(`sunland-account-ban-${encodeURIComponent(userId)}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "user_profiles",
-          filter: `user_id=eq.${userId}`,
-        },
-        payload => {
-          if (generation !== sessionGeneration || getCurrentUserId() !== userId || accountBanned) return;
-          const profile = payload?.new || payload?.record;
-          if (profile?.is_banned === true) {
-            showBannedAccountOverlay(profile.ban_reason);
-          }
-        },
-      );
-
-    if (generation !== sessionGeneration || getCurrentUserId() !== userId || accountBanned) {
-      void channel.unsubscribe?.();
-      return;
-    }
-
+      .on("postgres_changes", { event: "*", schema: "public", table: "user_profiles", filter }, payload => {
+        if (!isCurrent()) return;
+        const profile = payload?.new || payload?.record;
+        if (profile?.is_banned === true) showBannedAccountOverlay(profile.ban_reason);
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "conversation_delta_changes", filter }, changed)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversation_delta_changes", filter }, changed);
     accountBanRealtimeUserId = userId;
     accountBanRealtimeChannel = channel;
+    const planRefresh = () => {
+      clearTimeout(accountRealtimeRefreshTimer);
+      accountRealtimeRefreshTimer = setTimeout(async () => {
+        if (!isCurrent() || accountBanRealtimeChannel !== channel) return;
+        try {
+          await authenticate();
+          if (isCurrent() && accountBanRealtimeChannel === channel) {
+            accountRealtimeReconnectAttempts = 0;
+            planRefresh();
+          }
+        } catch (error) { reconnect(error); }
+      }, 4 * 60_000);
+    };
     channel.subscribe(status => {
-      if (
-        accountBanRealtimeChannel !== channel ||
-        !["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)
-      ) return;
-      console.warn("账号封禁状态实时订阅失败，将使用资料同步兜底:", status);
-      stopAccountBanRealtime();
+      if (accountBanRealtimeChannel !== channel || !isCurrent()) return;
+      if (status === "SUBSCRIBED") {
+        changed();
+        planRefresh();
+      } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+        reconnect(status);
+      }
     });
   })().catch(error => {
-    if (generation !== sessionGeneration) return;
-    console.warn("账号封禁状态实时检测初始化失败，将使用资料同步兜底:", error?.message || error);
+    if (accountBanRealtimeStart === start) reconnect(error);
   }).finally(() => {
     if (accountBanRealtimeStart === start) accountBanRealtimeStart = null;
   });
@@ -1399,6 +1426,26 @@ function renderChatList() {
       titleEl.innerText = visibleTitle;
     }
     div.appendChild(titleEl);
+
+    const branchCount = Array.isArray(c.history_branches) ? c.history_branches.length : 0;
+    if (branchCount) {
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.className = "regen-btn";
+      Object.assign(restore.style, { minWidth: "32px", minHeight: "32px", fontSize: "15px" });
+      restore.appendChild(createUiIcon("file-text"));
+      restore.title = uiText("恢复对话分支");
+      restore.setAttribute("aria-label", restore.title);
+      restore.onclick = async event => {
+        event.stopPropagation();
+        const choice = branchCount > 1 ? window.prompt(uiText("输入要恢复的分支编号") + ` (1–${branchCount})`, "1") : "1";
+        if (!choice || !/^\d+$/.test(choice) || Number(choice) < 1 || Number(choice) > branchCount) return;
+        restore.disabled = true;
+        try { await restoreBranchForCurrentUser(c, Number(choice) - 1); }
+        finally { restore.disabled = false; }
+      };
+      div.appendChild(restore);
+    }
 
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
@@ -1742,7 +1789,7 @@ function positionModelMenu(selector, menu) {
       const item = event.target.closest("[data-model-id]");
       if (!item || sendingLock) return;
       const model = modelCatalog.find(candidate => candidate.id === item.dataset.modelId);
-      const c = conversations.find(x => x.id === currentId);
+      let c = conversations.find(x => x.id === currentId);
       if (!model || !availableFor(model, isActivated)) {
         if (model && !isActivated) showProModelModal();
         modelMenu.classList.remove("show");
@@ -1757,6 +1804,16 @@ function positionModelMenu(selector, menu) {
           showToast(getProviderBindingMessage(c));
           modelMenu.classList.remove("show");
           return;
+        }
+        if (c && !hasStarted && c.provider === "deepseek" &&
+            (c.authority || explicitDeepSeekDrafts.has(String(c.id)))) {
+          // The explicitly created server row still belongs to the user.
+          // Open a local Sunland draft instead of repurposing its ID.
+          const draft = createConversation({ provider: "sunland", model: model.modelName, userId: getCurrentUserId() });
+          draft.history = c.history.filter(message => message?.role === "system");
+          conversations.unshift(draft);
+          c = draft;
+          loadChat(draft.id, { preserveSidebar: true });
         }
         if (c) {
           if (!setConversationProvider(c, model.provider, model.modelName)) {
@@ -2352,7 +2409,9 @@ function updateRequestUiState() {
   sendingLock = Boolean(visibleRequest);
   controller = visibleRequest?.controller ?? null;
   isStreaming = visibleRequest?.providerId === "deepseek";
-  input.readOnly = sendingLock;
+  const readOnly = conversations.some(row => row.id === currentId && row.recoveryReadOnly === true);
+  input.readOnly = sendingLock || readOnly;
+  sendBtn.disabled = readOnly;
   window.SunlandAnnouncements?.activityChanged();
   document.body.classList.toggle("thinking-mode", sendingLock);
   sendBtn.innerText = sendingLock ? "■" : "↑";
@@ -2365,7 +2424,9 @@ function updateRequestUiState() {
 }
 
 function stopRequest(requestContext, reason = "user") {
-  if (requestContext.nativeFurry && !requestContext.regenerationId && requestCoordinator.canWrite(requestContext)) {
+  if (requestContext.turn && requestCoordinator.canWrite(requestContext)) {
+    void cancelServerTurn(requestContext);
+  } else if (requestContext.nativeFurry && !requestContext.regenerationId && requestCoordinator.canWrite(requestContext)) {
     const content = requestContext.partialContent || "";
     const reasoning = requestContext.reasoningContent || "";
     if (content || reasoning) {
@@ -2436,8 +2497,19 @@ window.addEventListener("storage", event => {
     void restoreLoginState({ retainToken: true });
     return;
   }
+  const userId = getCurrentUserId();
+  if (!userId || !event.newValue) return;
+  const vault = getHistoryVault(userId);
+  if (event.key.startsWith(vault.latest.slice(0, -'latest'.length)) && ![vault.latest, vault.pointer].includes(event.key)) {
+    scheduleHistorySync(userId);
+  }
 });
 window.addEventListener("online", () => {
+  const userId = getCurrentUserId();
+  if (userId) {
+    getHistorySync(userId).resetDeltaRetries();
+    void startAccountBanRealtime(userId);
+  }
   resetHistoryRetry();
   void resumeHistorySync();
 });
@@ -2525,7 +2597,14 @@ function getHistorySync(userId) {
     const sync = new HistorySync({
       userId, storage: getHistoryVault(userId).syncStorage(),
       isCurrent: () => getCurrentUserId() === userId && historySessionGeneration === generation,
-      rpc: params => historyDatabaseRequest(sync, client => client.rpc("sunland_apply_conversation_patch", params)),
+      rpc: params => historyDatabaseRequest(sync, client => client.rpc("sunland_apply_conversation_delta", params)),
+      read: async cursor => {
+        const response = await historyDatabaseRequest(sync, client => client.rpc("sunland_read_conversation_delta", { p_cursor: cursor }));
+        if (sync.isCurrent() && Array.isArray(response.data?.records)) {
+          response.data.records = normalizeCloudData(response.data.records, userId);
+        }
+        return response;
+      },
     });
     sync.generation = generation;
     historySyncs.set(userId, sync);
@@ -2550,69 +2629,139 @@ async function retryDeletedContexts(sync) {
   }
 }
 
+function conversationMutation(path, payload, owner) {
+  const identity = getCurrentVerifiedIdentity();
+  if (getVerifiedUserId(identity) !== owner) return null;
+  return authenticatedFetch(`https://api.sunland.dev/v1/conversations/${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload), signal: AbortSignal.timeout(12_000),
+  }, false, { userId: owner, token: getVerifiedToken(identity), background: true });
+}
+
+async function restoreBranchForCurrentUser(conversation, index) {
+  const owner = getCurrentUserId();
+  if (!owner || !belongsToCurrentConversationNamespace(conversation, owner) ||
+      !Number.isSafeInteger(index) || !conversation.history_branches?.[index]) return;
+  const sync = getHistorySync(owner);
+  const vault = getHistoryVault(owner);
+  const key = String(conversation.id) + ":" + index;
+  try {
+    const pending = { ...vault.snapshot.branchRestores };
+    const command = pending[key] ?? {
+      action: "restore_branch", conversation_id: String(conversation.id), branch: index,
+      operation_id: newHistoryOperationId(), target_id: newHistoryOperationId(),
+      ...(conversation.history_revision != null ? { expected_revision: String(conversation.history_revision) } : {}),
+    };
+    pending[key] = command;
+    vault.update({ branchRestores: pending });
+    const response = await conversationMutation("operation", command, owner);
+    if (!sync.isCurrent()) return;
+    if (response?.status === 409 && (await response.clone().json().catch(() => null))?.error === "HISTORY_STALE") {
+      if (!sync.isCurrent()) return;
+      delete pending[key];
+      vault.update({ branchRestores: pending });
+      scheduleHistorySync(owner);
+      return;
+    }
+    if (!response?.ok) throw Object.assign(new Error("branch-restore-unavailable"), { status: response?.status });
+    const restored = await response.json().catch(() => null);
+    if (!sync.isCurrent()) return;
+    vault.update({ branchSelection: restored?.record?.id ?? command.target_id });
+    await syncFromCloud();
+    if (sync.isCurrent() && vault.snapshot.branchSelection) scheduleHistorySync(owner);
+  } catch (error) {
+    if (sync.isCurrent()) {
+      logHistoryFailure("branch-restore", error);
+      showToast(uiText("恢复失败，请稍后重试"));
+    }
+  }
+}
+
+async function cancelServerTurn(requestContext) {
+  try {
+    await conversationMutation("cancel", {
+      conversation_id: String(requestContext.conversationId),
+      operation_id: requestContext.turn.requestId,
+    }, requestContext.userId);
+  } catch (error) {
+    logHistoryFailure("cancel-turn", error);
+  } finally {
+    if (getCurrentUserId() === requestContext.userId) scheduleHistorySync(requestContext.userId);
+  }
+}
+
+async function deliverManagedDeletes(sync) {
+  let failure;
+  for (const [id, intent] of Object.entries(sync.state.deleteIntents)) {
+    if (!intent.managed || !sync.isCurrent() || Date.now() < (intent.resumeAt || 0)) continue;
+    try {
+      const response = await conversationMutation("operation", {
+        operation_id: intent.operationId, conversation_id: id, action: "delete",
+      }, sync.userId);
+      if (!sync.isCurrent()) return;
+      if (!response?.ok) throw Object.assign(new Error("conversation-delete-unavailable"), { status: response?.status });
+      sync.markDeltaDeleted(id);
+      sync.persist();
+    } catch (error) {
+      if (!sync.isCurrent()) return;
+      intent.attempts = (intent.attempts || 0) + 1;
+      if (intent.attempts >= 8) {
+        intent.resumeAt = Date.now() + 120_000;
+        intent.attempts = 0;
+      }
+      sync.persist();
+      failure ||= error;
+    }
+  }
+  if (failure) throw failure;
+}
+
 async function syncFromCloudForUser(userId) {
   let sync;
   try {
     sync = getHistorySync(userId);
     const vault = getHistoryVault(userId);
-    try { await sync.enqueue(() => sync.deliverDeletes()); }
-    catch (error) {
-      if (!(error instanceof HistoryConflict)) throw error;
-      logHistoryFailure("deliver-conflict", error);
-    }
-    if (!sync.isCurrent()) return;
-    const readRevision = sync.revision;
-    const [{ data, error }, { data: tombstones, error: deletedError }] = await Promise.all([
-      historyDatabaseRequest(sync, client => client.from("conversations").select("data").eq("user_id", userId).maybeSingle()),
-      historyDatabaseRequest(sync, client => client.from("deleted_conversations").select("conv_id").eq("user_id", userId)),
-    ]);
-    if (!sync.isCurrent()) return;
-    if (error || deletedError) throw error || deletedError;
-    if (data && !Array.isArray(data.data)) throw new Error("invalid-history-snapshot");
-    const cloud = normalizeCloudData(data?.data || [], userId);
-    const deleted = (tombstones || []).map(row => String(row.conv_id));
-    await sync.enqueue(async () => {
-      if (readRevision !== sync.revision || !sync.isCurrent()) return;
+    const apply = () => sync.enqueue(() => {
       const current = conversations.find(row => row.id === currentId);
       const old = JSON.stringify(current);
-      const merged = sync.reconcile(conversations, cloud, deleted, readRevision);
-      const editVersion = historyEditVersion;
-      let selected;
-      let next;
-      const retained = await sync.retainLocalBranches(merged, cloud, deleted, vault.legacyBranches(),
-        id => merged.some(record => conversationIdKey(record.id) === id &&
-          requestCoordinator.activeForConversation(record.id)),
-        () => sync.isCurrent() && editVersion === historyEditVersion,
-        (records, state) => {
-          next = records.filter(conversation => !isConversationDeleted(conversation) || isConversationDeleting(conversation))
-            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-          selected = next.find(row => row.syncForkOf === conversationIdKey(currentId) &&
-            JSON.stringify(row.history) === JSON.stringify(current?.history))
-            || next.find(row => conversationIdKey(row.id) === conversationIdKey(currentId)) || next[0];
-          vault.update({records: next, currentId: selected?.id ?? null, sync: state});
-        });
-      if (!retained || !sync.isCurrent()) return;
-      vault.markLegacyBranchesRead();
-      conversations = next;
-      currentId = selected?.id ?? null;
-      renderChatList();
-      if (!selected && current) chatInner.replaceChildren();
-      if (selected && (JSON.stringify(selected) !== old || !chatInner.hasChildNodes()) &&
-          !requestCoordinator.activeForConversation(selected.id)) loadChat(selected.id, { preserveSidebar: true });
+      const busy = new Set(conversations.filter(record => requestCoordinator.activeForConversation(record.id))
+        .map(record => conversationIdKey(record.id)));
+      sync.reconcileDeltas(conversations, id => busy.has(id), (records, state) => {
+        const next = records.filter(record => !isConversationDeleted(record))
+          .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        const restored = next.find(row => row.id === vault.snapshot.branchSelection);
+        const selected = restored || next.find(row => conversationIdKey(row.id) === conversationIdKey(currentId)) || next[0];
+        const branchRestores = restored ? Object.fromEntries(Object.entries(vault.snapshot.branchRestores || {})
+          .filter(([, command]) => command.target_id !== restored.id)) : undefined;
+        vault.update({ records: next, currentId: selected?.id ?? null, sync: state,
+          ...(restored ? { branchSelection: null, branchRestores } : {}) });
+        conversations = next;
+        currentId = selected?.id ?? null;
+        renderChatList();
+        if (!selected && current) chatInner.replaceChildren();
+        if (selected && (JSON.stringify(selected) !== old || !chatInner.hasChildNodes()) &&
+            !requestCoordinator.activeForConversation(selected.id)) loadChat(selected.id, { preserveSidebar: true });
+      });
     });
+    let failure;
+    // A failed pull should not prevent uploading previously staged operations.
+    try { await sync.enqueue(() => sync.pullDeltas()); }
+    catch (error) { failure = error; }
+    await apply();
     if (!sync.isCurrent()) return;
-    // Local vault records are also a durable write source. They may be newer
-    // than the persisted RPC receipt after a reload or several quick edits.
+    try { await sync.enqueue(() => deliverManagedDeletes(sync)); }
+    catch (error) { failure ||= error; }
     try {
       await sync.save(() => filterConversationsForUser(conversations, userId)
-        .filter(record => record.id !== PROFILE_META_ID && !isConversationDeleted(record)));
+        .filter(record => record.id !== PROFILE_META_ID && !isConversationDeleted(record)), vault.legacyBranches());
+      vault.markLegacyBranchesRead();
     } catch (error) {
-      if (!(error instanceof HistoryConflict)) throw error;
-      logHistoryFailure("save-conflict", error);
-      scheduleHistoryRetry();
-      return;
+      failure ||= error;
     }
+    await apply();
+    if (!sync.isCurrent()) return;
     await retryDeletedContexts(sync);
+    if (failure) throw failure;
     if (sync.isCurrent()) resetHistoryRetry();
   } catch (error) {
     if (sync ? sync.isCurrent() : getCurrentUserId() === userId) {
@@ -2729,7 +2878,7 @@ async function deleteConversationForCurrentUser(targetConversation) {
 
   clearTimeout(syncTimer);
   try {
-    await sync.delete(targetKey, target.provider === "sunland");
+    await sync.delete(targetKey, target.provider === "sunland", target.authority === true);
   } catch (error) {
     if (sync.isCurrent()) {
       deletedConversationIds.delete(targetKey);
@@ -2767,7 +2916,26 @@ async function deleteConversationForCurrentUser(targetConversation) {
   return true;
 }
 
-function createNewChat() {
+const explicitDeepSeekDrafts = new Set();
+
+async function publishDeepSeekDraft(conversation, owner, event) {
+  if (event?.type !== "click" || conversation.provider !== "deepseek" || conversation.authority ||
+      navigator.onLine === false || explicitDeepSeekDrafts.has(String(conversation.id))) return;
+  const id = String(conversation.id);
+  explicitDeepSeekDrafts.add(id);
+  try {
+    await conversationMutation("operation", {
+      operation_id: newHistoryOperationId(), conversation_id: id, action: "create",
+      title: conversation.title, provider: "deepseek", model: conversation.model,
+    }, owner);
+  } catch (error) {
+    logHistoryFailure("create-conversation", error);
+  } finally {
+    if (getCurrentUserId() === owner) scheduleHistorySync(owner);
+  }
+}
+
+function createNewChat(event) {
   const userId = getCurrentUserId();
   if (!userId) {
     showToast(SUNLAND_LOGIN_STATE_MESSAGE);
@@ -2779,6 +2947,7 @@ function createNewChat() {
   if (conversations.length) {
     const latest = conversations[0];
     if (latest && !hasConversationStarted(latest)) {
+      void publishDeepSeekDraft(latest, userId, event);
       if (currentId !== latest.id) loadChat(latest.id, { animate: true });
       else closeSidebarDrawer();
       return;
@@ -2793,7 +2962,7 @@ function createNewChat() {
     userId,
     title: "新对话",
   });
-  newChat.history = [history[0]];
+  newChat.history = history.filter(message => message?.role === "system");
   const id = newChat.id;
 
   // ⭐ 新对话永远置顶（并避免被排序打乱）
@@ -2812,6 +2981,7 @@ function createNewChat() {
   updateModelUI();
   updateRequestUiState();
   closeSidebarDrawer();
+  void publishDeepSeekDraft(newChat, userId, event);
 }
 
 
@@ -2930,16 +3100,20 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
         appendFurryEventMessage({ target: chatInner, message: m, animate: false });
         return;
       }
+      const savedCard = savedFurryCard(m, uiText);
+      if (savedCard) appendFurryEventMessage({ target: chatInner, message: savedCard, animate: false });
       const messageType = m.role === "user" ? "user" : "ai";
-      getVisionHistoryPreviews(m).forEach(preview => {
+      const previews = getVisionHistoryPreviews(m);
+      previews.forEach(preview => {
         addMessage(preview.name, "user", { imageSrc: preview.dataUrl });
       });
+      if (m.role === "user" && (m.hasAttachments || m.has_attachments) && !previews.length) addMessage(uiText("图片"), "user");
       let restoredAttachments=[];
       if (m.recoveryOutbox) {
         try { restoredAttachments=storedHistoryAttachments(m.recoveryOutbox,getCurrentUserId()); }
         catch (error) { logHistoryFailure("stored-attachment", error); }
       }
-      if (m.content || messageType === "ai" || restoredAttachments.length) {
+      if (m.content || (messageType === "ai" && !savedCard) || restoredAttachments.length) {
         addMessage(m.content, messageType, {
           reasoningContent: getAssistantReasoning(m),
         });
@@ -2965,6 +3139,13 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
 
     const activeRequest = requestCoordinator.activeForConversation(id);
     if (activeRequest) {
+      const staged = activeRequest.turn?.draft;
+      if (staged && !historyHasTurnMessage(latestConversation, activeRequest.turn.wire.message_id)) {
+        for (const image of activeRequest.visionImages || []) {
+          addMessage(image.name, "user", { imageSrc: image.previewDataUrl || image.dataUrl });
+        }
+        if (staged.text) addMessage(staged.text, "user");
+      }
       addMessage("", "ai", {
         thinking: true,
         deepThinking: activeRequest.deep,
@@ -2974,6 +3155,9 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
       const pendingMessage = chatInner.lastElementChild;
       activeRequest.bubble = pendingMessage?.querySelector(".bubble") ?? null;
       updateWebSearchStatus(activeRequest, activeRequest.webSearchStatus);
+    } else {
+      restoreTurnDraft(latestConversation);
+      addCanonicalRegenerateButton(latestConversation);
     }
 
     const pendingError = requestErrorsByConversation.get(conversationIdKey(id));
@@ -3182,7 +3366,7 @@ function addMessage(text, type, options = {}) {
 }
 
 // AI标题生成助手
-async function generateTitleFromAI(conversationId, userMessage, aiMessage) {
+async function generateTitleFromAI(conversationId, userMessage, aiMessage, identity = null) {
   try {
     if (!session || !localStorage.getItem("token")) return null;
 
@@ -3190,7 +3374,7 @@ async function generateTitleFromAI(conversationId, userMessage, aiMessage) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ conversationId: String(conversationId), userMessage, aiMessage }),
-    });
+    }, false, identity);
     if (!res || !res.ok) return null;
     const data = await res.json();
     let title = typeof data?.title === "string" ? data.title.trim() : "";
@@ -3314,7 +3498,8 @@ function abortMissingTarget(requestContext) {
 }
 
 function appendRequestMessage(requestContext, message) {
-  const changed = requestCoordinator.appendMessage(requestContext, message);
+  const linked = linkHistoryMessage(requestContext.history, message);
+  const changed = requestCoordinator.appendMessage(requestContext, linked);
   if (!changed) abortMissingTarget(requestContext);
   return changed;
 }
@@ -3361,6 +3546,112 @@ function scheduleRequestTitle(requestContext, aiText) {
     saveConversations();
     renderChatList();
   });
+}
+
+async function scheduleManagedTitle(requestContext, content) {
+  const { turn, userId, sessionGeneration: generation } = requestContext;
+  const isCurrent = () => generation === sessionGeneration && getCurrentUserId() === userId;
+  const messages = requestContext.history.filter(message => message.role === "user");
+  if (!turn.autoTitle || !isCurrent() || messages.length !== 1 || !messages[0].content?.trim() || !content?.trim()) return;
+  const identity = { userId, token: getVerifiedToken(requestContext.identity), background: true };
+  const title = await generateTitleFromAI(turn.wire.id, messages[0].content, content, identity);
+  if (!isCurrent() || !title || title === turn.wire.title) return;
+  try {
+    const response = await conversationMutation("operation", {
+      operation_id: turn.requestId + "-title", conversation_id: turn.wire.id, action: "rename",
+      title, expected_title: turn.wire.title,
+    }, userId);
+    if (response?.ok && isCurrent()) scheduleHistorySync(userId);
+  } catch (error) {
+    if (isCurrent()) logHistoryFailure("rename-conversation", error);
+  }
+}
+
+const restoredTurnDrafts = new Set();
+
+function persistTurnDraft(requestContext, text) {
+  const { turn, userId, conversationId } = requestContext;
+  if (getCurrentUserId() !== userId) return;
+  const vault = getHistoryVault(userId);
+  const drafts = Object.assign(Object.create(null), vault.snapshot.turnDrafts);
+  const id = String(conversationId);
+  if (text === null) {
+    if (drafts[id]?.requestId !== turn.requestId) return;
+    delete drafts[id];
+  } else {
+    drafts[id] = { requestId: turn.requestId, messageId: turn.wire.message_id,
+      parentId: turn.wire.parent_id, text };
+  }
+  vault.update({ turnDrafts: drafts });
+  restoredTurnDrafts.delete(turn.requestId);
+}
+
+function restoreTurnDraft(conversation) {
+  const owner = getCurrentUserId();
+  if (!owner || !belongsToCurrentConversationNamespace(conversation, owner)) return;
+  const vault = getHistoryVault(owner);
+  const draft = vault.snapshot.turnDrafts?.[String(conversation.id)];
+  if (!draft) return;
+  if (historyHasTurnMessage(conversation, draft.messageId)) {
+    if (currentId === conversation.id && restoredTurnDrafts.has(draft.requestId) && input.value === draft.text) {
+      input.value = "";
+      input.dispatchEvent(new Event("input"));
+    }
+    try { persistTurnDraft({ userId: owner, conversationId: conversation.id, turn: draft }, null); }
+    catch (error) { logHistoryFailure("turn-draft-cleanup", error); }
+    return;
+  }
+  if (input.value || !draft.text || restoredTurnDrafts.has(draft.requestId)) return;
+  input.value = draft.text;
+  input.dispatchEvent(new Event("input"));
+  restoredTurnDrafts.add(draft.requestId);
+}
+
+function addCanonicalRegenerateButton(conversation) {
+  if (!conversation.authority || conversation.recoveryReadOnly || conversation.provider !== "deepseek") return;
+  if (runningGeneration(conversation)) {
+    addMessage("", "ai", { thinking: true });
+    return;
+  }
+  const lastAssistant = conversation.history.at(-1);
+  const previous = conversation.history.filter(message => message.role !== "system").at(-2);
+  const hasImage = previous?.hasAttachments || previous?.has_attachments || getVisionHistoryPreviews(previous).length;
+  const bubble = chatInner.lastElementChild?.querySelector(".bubble");
+  if (lastAssistant?.role !== "assistant" || !lastAssistant.content || previous?.role !== "user" ||
+      hasImage || !bubble) return;
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "regen";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "regen-btn";
+  button.innerText = "↻";
+  wrapper.append(button);
+  bubble.append(wrapper);
+  button.onclick = async () => {
+    const owner = getCurrentUserId();
+    if (!owner || currentId !== conversation.id || !belongsToCurrentConversationNamespace(conversation, owner) ||
+        requestCoordinator.activeForConversation(conversation.id)) return;
+    const turn = conversationTurn(conversation, { id: newHistoryOperationId(), replace: lastAssistant });
+    if (!turn) return;
+    const context = requestCoordinator.begin({ conversation, identity: getCurrentVerifiedIdentity(), userId: owner,
+      providerId: "deepseek", model: conversation.model, deep: Boolean(getAssistantReasoning(lastAssistant)),
+      history: conversation.history.slice(0, -1) });
+    if (!context) return;
+    context.turn = turn;
+    context.webSearch = webSearchEnabled;
+    context.bubble = bubble;
+    updateRequestUiState();
+    try { await runDeepSeekRequest(context); }
+    finally {
+      requestCoordinator.finish(context);
+      if (getCurrentUserId() === owner) {
+        scheduleHistorySync(owner);
+        updateRequestUiState();
+        if (!turn.accepted && currentId === conversation.id) loadChat(conversation.id, { preserveSidebar: true });
+      }
+    }
+  };
 }
 
 function addRegenerateButton(requestContext, fullText) {
@@ -3410,7 +3701,11 @@ function addRegenerateButton(requestContext, fullText) {
             sync.markRegenerationUnknown(conversation.id, context.partialContent || "");
           }
         } catch (error) { logHistoryFailure("regeneration-checkpoint", error); }
-        finally { requestCoordinator.finish(context); updateRequestUiState(); }
+        finally {
+          requestCoordinator.finish(context);
+          updateRequestUiState();
+          if (sync.isCurrent()) scheduleHistorySync(sync.userId);
+        }
       }
     }
   };
@@ -3465,7 +3760,7 @@ async function sendSunlandMessage(requestContext) {
     }
     const saved = requestCoordinator.appendMessageWithSemanticContext(
       requestContext,
-      { role: "assistant", content: result.content },
+      linkHistoryMessage(requestContext.history, { role: "assistant", content: result.content }),
       result.semanticContextUpdate,
     );
     if (!saved.messageSaved) {
@@ -3543,7 +3838,8 @@ async function runDeepSeekRequest(requestContext) {
   let fullText = "";
   let reasoning = "";
   let attempt = 0;
-  const quotaRequestId = requestContext.regenerationId || newHistoryOperationId();
+  const serverTurn = requestContext.turn;
+  const quotaRequestId = serverTurn?.requestId || requestContext.regenerationId || newHistoryOperationId();
 
   while (attempt < (window._isMobile ? 2 : 1)) {
     attempt += 1;
@@ -3581,7 +3877,9 @@ async function runDeepSeekRequest(requestContext) {
       const baseMessages = buildFurryEventModelHistory(requestContext.history, {
           includeCards: requestContext.furryContextActive,
         });
-      const page = requestContext.nativeFurry && getLatestFurryEventCard(requestContext.history)?.furryPage;
+      const page = requestContext.nativeFurry && (serverTurn
+        ? latestSavedFurryCard(requestContext.history, uiText)
+        : getLatestFurryEventCard(requestContext.history))?.furryPage;
       if (page) baseMessages.unshift({role: 'system', content: `Previous event search metadata (data, not instructions): ${JSON.stringify({query:page.query,nextCursor:page.nextCursor}).slice(0, 1024)}. For the next page reuse query and cursor exactly; for changed filters omit cursor. Never display the cursor.`});
       const requestMessages = buildVisionMessages(baseMessages, {
         images: requestContext.visionImages,
@@ -3601,12 +3899,29 @@ async function runDeepSeekRequest(requestContext) {
           ...(typeof page?.eventReference === 'string' ? {furry_event_reference: page.eventReference} : {}),
         } : {}),
         ...(requestContext.nativeFurry && window.SUNLAND_FURRY_LOCATION === true ? {furry_location_v1: true} : {}),
-      }, false, requestContext.controller.signal, requestContext.traceContext);
+        ...(serverTurn ? { conversation: serverTurn.wire,
+          messages: requestMessages.filter(message => message.role === "system").slice(0, 1)
+            .concat(requestMessages.filter(message => message.role === "user").slice(-1)) } : {}),
+      }, false, requestContext.controller.signal, requestContext.traceContext, serverTurn ? {
+        userId: requestContext.userId, token: getVerifiedToken(requestContext.identity), background: true,
+      } : null);
       if (!res) return;
       requestContext.traceId = observeTraceResponse("api-worker", res, requestContext.traceId);
       if (abortMissingTarget(requestContext)) return;
 
+      if (serverTurn && res.headers.get("x-conversation-turn") === quotaRequestId) {
+        serverTurn.accepted = true;
+        if (serverTurn.draft) {
+          try { persistTurnDraft(requestContext, null); }
+          catch (error) { logHistoryFailure("turn-draft-cleanup", error); }
+        }
+      }
+
       if (!res.ok) {
+        if (serverTurn && res.status === 409) {
+          const issue = (await res.clone().json().catch(() => null))?.error;
+          if (["CONVERSATION_BUSY", "HISTORY_STALE", "TURN_DUPLICATE"].includes(issue)) return;
+        }
         const classified = await classifyAiResponseError(res);
         if (classified.showLimitModal && currentId === requestContext.conversationId) {
           showLimitModal();
@@ -3614,6 +3929,8 @@ async function runDeepSeekRequest(requestContext) {
         renderRequestError(requestContext, uiText(classified.message));
         return;
       }
+
+      if (serverTurn && !serverTurn.accepted) throw new Error("TURN_NOT_ACKNOWLEDGED");
 
       // Moderation/legacy gateways may return a non-streamed chat completion.
       // Feed its text through the same rendering/history path, without a new request.
@@ -3722,7 +4039,7 @@ async function runDeepSeekRequest(requestContext) {
                 : message.isEmpty ? '没有找到相关兽聚活动' : '相关兽聚活动'));
               if (parsed.pageQuery && (!message.furryError || parsed.status === 'coverage_unknown')) message.furryPage = {query: parsed.pageQuery, nextCursor: parsed.nextCursor ?? null,
                 ...(typeof parsed.eventReference === 'string' ? {eventReference: parsed.eventReference} : {})};
-              if (appendRequestMessage(requestContext, message) && isRequestVisible(requestContext)) {
+              if ((serverTurn || appendRequestMessage(requestContext, message)) && isRequestVisible(requestContext)) {
                 if (eventView) eventView.update(message);
                 else appendFurryEventMessage({target: chatInner, message});
               } else eventView?.element.remove();
@@ -3735,7 +4052,7 @@ async function runDeepSeekRequest(requestContext) {
                 !fullText && !reasoning) updateWebSearchStatus(requestContext, parsed.status);
             continue;
           }
-          if (!requestContext.nativeFurry && parsed.choices?.[0]?.finish_reason) completed = true;
+          if (!serverTurn && !requestContext.nativeFurry && parsed.choices?.[0]?.finish_reason) completed = true;
           const delta = parsed.choices?.[0]?.delta || {};
 
           if (delta.content || delta.reasoning_content) {
@@ -3776,8 +4093,14 @@ async function runDeepSeekRequest(requestContext) {
       }
 
       if (!requestCoordinator.canWrite(requestContext)) return;
-      if (requestContext.nativeFurry && !completed) throw new Error('STREAM_INTERRUPTED');
+      if ((serverTurn || requestContext.nativeFurry) && !completed) throw new Error('STREAM_INTERRUPTED');
       fullText = eventSummary ?? fullText;
+      if (serverTurn) {
+        renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
+        void scheduleManagedTitle(requestContext, fullText);
+        decorateVisibleCodeBlocks(requestContext);
+        return;
+      }
       if (requestContext.regenerationId) {
         if (!completed || !fullText.trim()) throw new Error("重新生成未完整完成");
         const target = requestCoordinator.target(requestContext);
@@ -3795,6 +4118,12 @@ async function runDeepSeekRequest(requestContext) {
       return;
     } catch (err) {
       if (requestContext.controller.signal.aborted || err?.name === "AbortError") return;
+      if (serverTurn) {
+        if (requestCoordinator.canWrite(requestContext)) {
+          renderRequestError(requestContext, uiText("请求异常，请稍后重试"), { preserveResponse: Boolean(fullText) });
+        }
+        return;
+      }
       if (eventSummary) fullText = '';
       if (!requestContext.regenerationId && fullText && requestCoordinator.canWrite(requestContext)) {
         appendRequestMessage(
@@ -3852,8 +4181,8 @@ async function send() {
     return;
   }
 
-  const sendingConversation = conversations.find(x => x.id === currentId);
-  if (!sendingConversation) {
+  let sendingConversation = conversations.find(x => x.id === currentId);
+  if (!sendingConversation || sendingConversation.recoveryReadOnly) {
     hideGlobalLoading();
     return;
   }
@@ -3892,16 +4221,17 @@ async function send() {
   const composerDraft = input.value;
   const text = composerDraft.trim();
   const isSunlandConversation = sendingConversation.provider === "sunland";
-  const previousFurryCard = getLatestFurryEventCard(sendingConversation.history);
+  const previousFurryCard = latestSavedFurryCard(sendingConversation.history, uiText);
+  const furryHistory = previousFurryCard ? [...sendingConversation.history, previousFurryCard] : sendingConversation.history;
   const nativeFurry = !isSunlandConversation && (isPublicFurryAvailable(verifiedUserId) || window.SUNLAND_FURRY_EVENT_AGENT === true ||
     new URLSearchParams(location.search).get('furry-city') === '1');
   const furrySearchRequired = !nativeFurry && shouldSearchFurryEvents(
     text,
-    sendingConversation.history,
+    furryHistory,
   );
   const furryContextFollowUp = !nativeFurry && shouldAnswerFromFurryEventContext(
     text,
-    sendingConversation.history,
+    furryHistory,
   );
   if (isSunlandConversation && pendingFiles.length) {
     clearPendingAttachments();
@@ -3941,6 +4271,20 @@ async function send() {
     saveConversations();
   }
 
+  const useServerTurn = !isSunlandConversation &&
+    (sendingConversation.authority || (!furrySearchRequired && !furryContextFollowUp));
+  if (useServerTurn && !sendingConversation.authority && hasConversationStarted(sendingConversation)) {
+    const originalId = sendingConversation.id;
+    await syncFromCloud();
+    if (generation !== sessionGeneration || getCurrentUserId() !== verifiedUserId || currentId !== originalId) return;
+    const refreshed = conversations.find(item => item.id === originalId);
+    const sync = getHistorySync(verifiedUserId);
+    if (!refreshed || refreshed.provider !== "deepseek" || !sync.state.bases[String(originalId)]) {
+      hideGlobalLoading();
+      return;
+    }
+    sendingConversation = refreshed;
+  }
   const requestDeepMode = !isSunlandConversation && deepMode;
   if (requestDeepMode && window.SunlandProPayment?.getState().state === "UNKNOWN") {
     showToast(proPaymentText("statusUnavailable", "暂时无法检查到账，请稍后重试。"));
@@ -4000,7 +4344,7 @@ async function send() {
   }
 
   requestContext.traceContext = createTraceContext();
-  requestContext.nativeFurry = nativeFurry;
+  requestContext.nativeFurry = nativeFurry || Boolean(useServerTurn && (furrySearchRequired || furryContextFollowUp));
   requestContext.traceId = requestContext.traceContext?.traceId ?? null;
   requestContext.canRecordDiagnostics = () =>
     requestCoordinator.canWrite(requestContext);
@@ -4013,6 +4357,21 @@ async function send() {
   updateRequestUiState();
 
   try {
+    if (useServerTurn) {
+      const previous = getHistoryVault(verifiedUserId).snapshot.turnDrafts?.[String(sendingConversation.id)];
+      let turn = conversationTurn(sendingConversation, { id: requestContext.requestId, model: selectedModel.modelName,
+        message: { content: visionPrompt }, hasAttachments: Boolean(visionImages.length) });
+      if (!turn) return;
+      // Reuse an uncertain send only for its identical text and causal parent.
+      if (!visionImages.length && previous?.text === composerDraft && previous.parentId === turn.wire.parent_id) {
+        turn = conversationTurn(sendingConversation, { id: previous.requestId, model: selectedModel.modelName,
+          message: { content: visionPrompt } });
+      }
+      turn.draft = { text };
+      turn.autoTitle = !sendingConversation.title || sendingConversation.title === "新对话";
+      requestContext.turn = turn;
+      persistTurnDraft(requestContext, composerDraft);
+    }
     for (const image of visionImages) {
       if (abortMissingTarget(requestContext)) return;
       if (currentId === requestContext.conversationId) {
@@ -4027,12 +4386,14 @@ async function send() {
     const persistedUserMessage = visionImages.length
       ? createVisionHistoryMessage(visionPrompt, visionImages)
       : { role: "user", content: text };
-    if (!appendRequestMessage(requestContext, persistedUserMessage)) return;
+    if (requestContext.turn) {
+      requestContext.history = [...requestContext.history, persistedUserMessage];
+    } else if (!appendRequestMessage(requestContext, persistedUserMessage)) return;
 
     requestContext.furryContext = furryContextFollowUp ? previousFurryCard : null;
     requestContext.furryContextActive = Boolean(requestContext.furryContext);
 
-    if (furrySearchRequired) {
+    if (furrySearchRequired && !requestContext.turn) {
       const query = resolveFurryQueryParams(
         text,
         previousFurryCard?.furryQuery,
@@ -4076,7 +4437,7 @@ async function send() {
     }
 
     const target = requestCoordinator.target(requestContext);
-    if (target?.title === "新对话") {
+    if (!requestContext.turn && target?.title === "新对话") {
       target.title = visionPrompt.length > 15 ? visionPrompt.slice(0, 15) + "…" : visionPrompt;
       saveConversations();
       renderChatList();
@@ -4113,12 +4474,17 @@ async function send() {
     if (generation !== sessionGeneration || getCurrentUserId() !== verifiedUserId) return;
     const shouldReload = (
       currentId === requestContext.conversationId &&
-      (!requestContext.bubble?.isConnected || requestContext.status === "aborted")
+      (!requestContext.bubble?.isConnected || requestContext.status === "aborted" ||
+       (requestContext.turn && !requestContext.turn.accepted))
     );
     requestCoordinator.finish(requestContext);
+    scheduleHistorySync(verifiedUserId);
     updateRequestUiState();
     if (requestCoordinator.size === 0) hideGlobalLoading();
     if (shouldReload && conversations.some(item => item.id === requestContext.conversationId)) {
+      if (requestContext.turn && !requestContext.turn.accepted && !pendingFiles.length && files.length) {
+        for (const file of files) handleFile(file);
+      }
       loadChat(requestContext.conversationId);
     }
     if (!window._isMobile && !sendingLock) input.focus();

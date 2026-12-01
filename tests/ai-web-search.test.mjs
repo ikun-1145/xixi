@@ -23,17 +23,20 @@ function buttonHarness() {
   return { ...create(dom.window.document, dom.window, x => x, capability), capability, dom };
 }
 
-function requestHarness({ enabled = true, response, visible = true, cancel = false, deep = false } = {}) {
+function requestHarness({ enabled = true, response, visible = true, cancel = false, deep = false, turn, mobile = false } = {}) {
   const dom = new JSDOM('<div id="bubble"></div>');
-  const requests = [], messages = [], statuses = [], notices = [], errors = [], labels = [], timers = [];
+  const requests = [], messages = [], statuses = [], notices = [], errors = [], usage = [], labels = [], timers = [], drafts = [];
   const context = {
     webSearch: enabled, model: 'deepseek-v4-flash', deep,
     sessionGeneration: 0, userId: 'user-a', conversationId: 7, history: [{ role: 'user', content: '原始问题' }],
     controller: new AbortController(), bubble: dom.window.document.querySelector('#bubble'),
+    ...(turn ? { turn, history: [{ role: 'system', content: 'bootstrap' },
+      { role: 'user', content: 'older question' }, { role: 'assistant', content: 'older answer' },
+      { role: 'user', content: 'latest question' }] } : {}),
   };
   const noop = () => {};
   const deps = {
-    sessionGeneration: 0, window: { _isMobile: false }, document: dom.window.document,
+    sessionGeneration: 0, window: { _isMobile: mobile }, document: dom.window.document,
     uiText: x => x, isRequestVisible: () => visible, showToast: x => notices.push(x),
     newHistoryOperationId: () => 'request-7', setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: noop,
     stopRequest: noop, localStorage: { getItem: () => 'mock-token' },
@@ -42,6 +45,10 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
     DEEPSEEK_VISION_MODEL: 'vision',
     apiFetch: async (...args) => { requests.push(args); return response; },
     observeTraceResponse: () => 'trace', getCurrentUserId: () => 'user-a',
+    getVerifiedToken: () => 'verified-app-token',
+    persistTurnDraft: (_context, value) => drafts.push(value),
+    parseRemaining: x => x === null ? null : Number(x), usageDate: () => '2026-10-19',
+    renderRemaining: x => usage.push(x), refreshChatUsage: noop,
     abortMissingTarget: () => context.controller.signal.aborted,
     currentId: 7, showLimitModal: noop,
     requestCoordinator: { canWrite: () => !context.controller.signal.aborted },
@@ -50,7 +57,7 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
     isNearBottom: () => false, chat: {}, getHistorySync: noop,
     createAssistantHistoryMessage: (content, reasoning) => ({ role: 'assistant', content, reasoning }),
     appendRequestMessage: (_, message) => { messages.push(message); return true; },
-    renderCompletedDeepSeekResponse: noop, scheduleRequestTitle: noop,
+    renderCompletedDeepSeekResponse: noop, scheduleRequestTitle: noop, scheduleManagedTitle: noop,
     addRegenerateButton: noop, decorateVisibleCodeBlocks: noop, saveConversations: noop,
     console: { error: (...args) => errors.push(args), warn: noop }, TextDecoder, Response,
   };
@@ -65,7 +72,7 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
   if (cancel) context.controller.abort();
   return {
     run: () => run(context), setVisible: value => { visible = value; },
-    context, requests, messages, statuses, notices, errors, labels, timers, dom,
+    context, requests, messages, statuses, notices, errors, usage, labels, timers, drafts, dom,
   };
 }
 
@@ -276,4 +283,52 @@ test('slow requests clear search progress in both normal and deep thinking modes
     await pending;
     assert.equal(h.messages[0].content, '正常回复');
   }
+});
+
+const makeServerTurn = () => ({ requestId: 'request-turn-7', draft: { text: 'latest question' }, wire: {
+  id: '7', message_id: 'user-request-turn-7', parent_id: 'a1', user_text: 'latest question',
+} });
+
+test('authoritative request sends only new model input, pins the owner, and never writes SSE history', async () => {
+  const turn = makeServerTurn();
+  const response = streamResponse([answer, '[DONE]']);
+  response.headers.set('x-conversation-turn', turn.requestId);
+  const h = requestHarness({ response, turn });
+  await h.run();
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0][0].request_id, turn.requestId);
+  assert.deepEqual(h.requests[0][0].conversation, turn.wire);
+  assert.deepEqual(h.requests[0][0].messages, [
+    { role: 'system', content: 'bootstrap' }, { role: 'user', content: 'latest question' },
+  ]);
+  assert.deepEqual(h.requests[0][4], { userId: 'user-a', token: 'verified-app-token', background: true });
+  assert.deepEqual(h.messages, []);
+  assert.deepEqual(h.drafts, [null]);
+  assert.equal(turn.accepted, true);
+});
+
+test('authoritative stale, busy, and duplicate responses never auto-retry or discard the draft', async () => {
+  for (const error of ['CONVERSATION_BUSY', 'HISTORY_STALE', 'TURN_DUPLICATE']) {
+    const turn = makeServerTurn();
+    const h = requestHarness({ turn, response: Response.json({ error }, { status: 409 }), mobile: true });
+    await h.run();
+    assert.equal(h.requests.length, 1);
+    assert.deepEqual(h.messages, []);
+    assert.deepEqual(h.drafts, []);
+    assert.deepEqual(h.errors, []);
+    assert.equal(turn.accepted, undefined);
+  }
+});
+
+test('a truncated accepted SSE reply remains server-owned and is never uploaded or replayed', async () => {
+  const turn = makeServerTurn();
+  const response = streamResponse([answer]);
+  response.headers.set('x-conversation-turn', turn.requestId);
+  const h = requestHarness({ response, turn, mobile: true });
+  await h.run();
+  assert.equal(h.requests.length, 1);
+  assert.deepEqual(h.messages, []);
+  assert.deepEqual(h.drafts, [null]);
+  assert.equal(turn.accepted, true);
+  assert.equal(h.errors.length, 1);
 });
