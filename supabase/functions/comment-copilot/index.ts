@@ -362,8 +362,14 @@ async function handleRequest(req: Request, trace: any): Promise<Response> {
 
   let isPro = false;
   try {
-    const { data: prof } = await admin.from("user_profiles").select("sunland_profile_effective_pro").eq("user_id", userId).maybeSingle();
-    isPro = prof?.sunland_profile_effective_pro === true;
+    const { data: profile, error } = await admin.from("user_profiles")
+      .select("sunland_profile_effective_pro").eq("user_id", userId).maybeSingle();
+    isPro = profile?.sunland_profile_effective_pro === true;
+    if (error?.code === "42703" || error?.code === "PGRST204") {
+      const { data: legacyProfile } = await admin.from("user_profiles")
+        .select("pro").eq("user_id", userId).maybeSingle();
+      isPro = legacyProfile?.pro === true;
+    }
   } catch (_e) { /* ignore */ }
 
   if (action === "clear") {
