@@ -2037,7 +2037,7 @@ async function refreshChatUsage() {
     if (getCurrentUserId() !== userId || version !== usageVersion) return;
     publicFurryUserId = usage.furryCity === true ? userId : null;
     if (membershipRequest && !payments.isCurrent(membershipRequest)) return;
-    payments?.applyMembership(usage.isPro, membershipRequest);
+    payments?.applyUsage(usage, membershipRequest);
   } catch {
     if (getCurrentUserId() === userId && version === usageVersion) {
       publicFurryUserId = null;

@@ -362,8 +362,8 @@ async function handleRequest(req: Request, trace: any): Promise<Response> {
 
   let isPro = false;
   try {
-    const { data: prof } = await admin.from("user_profiles").select("pro").eq("user_id", userId).maybeSingle();
-    isPro = !!prof?.pro;
+    const { data: prof } = await admin.from("user_profiles").select("sunland_profile_effective_pro").eq("user_id", userId).maybeSingle();
+    isPro = prof?.sunland_profile_effective_pro === true;
   } catch (_e) { /* ignore */ }
 
   if (action === "clear") {
