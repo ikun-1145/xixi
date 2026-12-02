@@ -19,24 +19,24 @@ test('update manifest provides both release download URLs', () => {
   assert.ok(new URL(updateManifest.ipaUrl).protocol.startsWith('http'));
 });
 
-test('2.0.2 optional manifest pins verified release assets', () => {
-  assert.equal(updateManifest.version,'2.0.2');
-  assert.equal(updateManifest.build,48);
+test('2.0.3 optional manifest pins verified release assets', () => {
+  assert.equal(updateManifest.version,'2.0.3');
+  assert.equal(updateManifest.build,53);
   assert.equal(updateManifest.android_min_build,43);
   assert.equal(updateManifest.force,false);
-  assert.equal(updateManifest.url,'https://api.sunland.dev/v1/download/apk?v=2.0.2%2B48');
+  assert.equal(updateManifest.url,'https://api.sunland.dev/v1/download/apk?v=2.0.3%2B53');
   assert.equal(updateManifest.apk_url,updateManifest.url);
-  assert.equal(updateManifest.apk_sha256,'93430cd813bf84f32b0146868d8ad5a92e0a1d98ce27e17188c03a716bf71a14');
-  assert.equal(updateManifest.apk_size,193534377);
-  assert.equal(updateManifest.ipaUrl,'https://api.sunland.dev/v1/download/ipa?v=2.0.2%2B48');
+  assert.equal(updateManifest.apk_sha256,'5dffc2c32c893a26549edd22cd2bb01db177864ac86b870f4e19e18c7e056944');
+  assert.equal(updateManifest.apk_size,134478597);
+  assert.equal(updateManifest.ipaUrl,'https://api.sunland.dev/v1/download/ipa?v=2.0.3%2B53');
   assert.equal(updateManifest.ipa_unsigned,true);
   assert.equal(updateManifest.ipa_signing,'unsigned');
-  assert.equal(updateManifest.ipa_sha256,'52f7906e71179555b3e1c614beb634e6964130f16bbe483b3fc56646d07cd847');
-  assert.equal(updateManifest.ipa_size,41199823);
+  assert.equal(updateManifest.ipa_sha256,'519995da32ced308d996742d79a370ff184b7968b675357346362380514a8abe');
+  assert.equal(updateManifest.ipa_size,31784312);
   assert.equal(updateManifest.ios_min_build,43);
 });
 
-test('download page uses Android and unsigned iOS 2.0.2 proxy links and labels', async () => {
+test('download page uses Android and unsigned iOS 2.0.3 proxy links and labels', async () => {
   const dom=new JSDOM(`<a data-download-button="android" aria-disabled="true"><span data-release-version></span></a>
     <a data-download-button="ios" aria-disabled="true"><span data-release-version></span></a>
     <p data-release-description hidden></p>`,{url:'https://sunland.dev/download.html',runScripts:'outside-only'});
@@ -51,10 +51,10 @@ test('download page uses Android and unsigned iOS 2.0.2 proxy links and labels',
     const android=dom.window.document.querySelector('[data-download-button="android"]');
     const ios=dom.window.document.querySelector('[data-download-button="ios"]');
     assert.equal(android.href,updateManifest.url);
-    assert.equal(android.textContent,'APK · v2.0.2+48');
+    assert.equal(android.textContent,'APK · v2.0.3+53');
     assert.equal(android.hasAttribute('aria-disabled'),false);
     assert.equal(ios.href,updateManifest.ipaUrl);
-    assert.equal(ios.textContent,'IPA · v2.0.2+48');
+    assert.equal(ios.textContent,'IPA · v2.0.3+53');
   } finally {dom.window.close();}
 });
 
@@ -118,7 +118,7 @@ test('platform labels remain independent when the iOS release differs from Andro
     const start = downloadHtml.indexOf('  (async function() {', downloadHtml.indexOf('RELEASE MANIFEST'));
     const end = downloadHtml.indexOf('  /* ═', downloadHtml.indexOf('RELEASE MANIFEST')+30);
     await dom.window.eval(downloadHtml.slice(start,end));
-    assert.equal(dom.window.document.querySelector('[data-download-button="android"]').textContent,'APK · v2.0.2+48');
+    assert.equal(dom.window.document.querySelector('[data-download-button="android"]').textContent,'APK · v2.0.3+53');
     assert.equal(dom.window.document.querySelector('[data-download-button="ios"]').textContent,'IPA · v1.5.2+42');
   } finally {dom.window.close();}
 });
