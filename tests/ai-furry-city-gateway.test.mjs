@@ -62,7 +62,7 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
   let overrideResponse;
   const errors = [];
   const run = vm.runInNewContext(`${requestSource}\nrunDeepSeekRequest`, {
-    window, chatInner, setTimeout, clearTimeout, TextDecoder,
+    window, chatInner, setTimeout, clearTimeout, TextDecoder, locationSupported: () => false,
     localStorage: {getItem: () => 'fixture-session'},
     newHistoryOperationId: () => `city-fixture-${++requestNumber}`,
     buildFurryEventModelHistory, getLatestFurryEventCard, createFurryEventCardMessage, appendFurryEventMessage,

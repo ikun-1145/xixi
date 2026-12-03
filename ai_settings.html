@@ -1290,6 +1290,14 @@ body.dark .avatar-upload-hint {
       <div id="sunlandDataStatus" class="sunland-data-status" role="status" aria-live="polite"></div>
     </div>
 
+    <div class="section-label">位置访问</div>
+    <div class="card beta-diagnostics diagnostics-body">
+      <label><input type="checkbox" id="deviceLocationSetting"> <span>允许 AI 按需使用位置</span></label>
+      <p><span>系统定位授权</span> · <span id="deviceLocationPermission" role="status"></span></p>
+      <p class="diagnostics-copy">霜蓝 AI 仅在相关问题需要时使用位置，以提供当地天气、附近兽聚及周边信息，不会持续追踪。</p>
+      <p class="diagnostics-copy">在浏览器地址栏打开网站设置，管理定位权限。</p>
+    </div>
+    <script type="module" src="ai/device-location.js"></script>
     <div class="section-label">隐私与诊断</div>
     <details id="betaDiagnosticsSection" class="card beta-diagnostics">
       <summary
