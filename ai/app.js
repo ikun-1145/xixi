@@ -362,7 +362,7 @@ async function apiFetch(body, _retried = false, signal = undefined, traceContext
       "Content-Type": "application/json",
       ...(traceparent ? { traceparent } : {}),
     },
-    body: JSON.stringify({ ...body, request_id: body.request_id ?? newHistoryOperationId() }),
+    body: JSON.stringify({ ...body, supports_markdown: true, request_id: body.request_id ?? newHistoryOperationId() }),
     signal,
   }, _retried, requestIdentity);
 }
