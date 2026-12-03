@@ -198,18 +198,19 @@ test('loads only safe Markdown images without cross-origin credentials or referr
   assert.match(target.textContent, /私有.*非法/);
 });
 
-test('a completed code block is highlighted when the deferred library loads', () => {
+test('a completed code block is highlighted when the asynchronous library loads', async () => {
   const { dom, target } = createPage();
-  const script = dom.window.document.createElement('script');
-  script.id = 'ai-highlight-dart';
-  dom.window.document.head.append(script);
+  let loaded;
+  const ready = new Promise(resolve => { loaded = resolve; });
+  dom.window.aiHighlightDartReady = ready;
   renderSafeMarkdown(target, '```dart\nfinal value = 42;\n```');
   const code = target.querySelector('code');
   dom.window.hljs = {
     getLanguage: language => language === 'dart',
     highlightElement(element) { element.classList.add('hljs'); },
   };
-  script.dispatchEvent(new dom.window.Event('load'));
+  loaded(true);
+  await ready;
   assert.equal(code.classList.contains('hljs'), true);
   assert.equal(code.textContent, 'final value = 42;\n');
 });

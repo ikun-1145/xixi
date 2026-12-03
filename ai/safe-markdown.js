@@ -83,10 +83,11 @@ function decorateMarkdown(fragment, {streaming, translate}) {
         try { window.hljs.highlightElement(code); } catch { code.textContent = raw; }
       };
       if (window.hljs?.getLanguage(language)) highlight();
-      else if (document.readyState !== 'complete') {
-        document.getElementById('ai-highlight-dart')?.addEventListener('load', () => {
+      else {
+        const ready = language === 'dart' ? window.aiHighlightDartReady : window.aiHighlightReady;
+        ready?.then(() => {
           if (code.isConnected) highlight();
-        }, {once: true});
+        });
       }
     }
     const pre = code.parentNode;
