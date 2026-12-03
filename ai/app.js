@@ -852,7 +852,7 @@ import {
   persistCurrentConversationId,
   restoreLocalConversationState,
 } from './conversation-recovery.js';
-import { renderSafeMarkdown } from './safe-markdown.js?v=20261124-frost-motion-2';
+import { renderSafeMarkdown } from './safe-markdown.js?v=20261203-markdown';
 import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId } from './history-sync.js?v=20261201-authoritative-history';
 import {
   conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
@@ -2424,6 +2424,9 @@ function updateRequestUiState() {
 }
 
 function stopRequest(requestContext, reason = "user") {
+  if (requestContext.partialContent && requestCoordinator.canWrite(requestContext)) {
+    renderCompletedDeepSeekResponse(requestContext, requestContext.partialContent, requestContext.reasoningContent);
+  }
   if (requestContext.turn && requestCoordinator.canWrite(requestContext)) {
     void cancelServerTurn(requestContext);
   } else if (requestContext.nativeFurry && !requestContext.regenerationId && requestCoordinator.canWrite(requestContext)) {
@@ -3116,6 +3119,7 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
       if (m.content || (messageType === "ai" && !savedCard) || restoredAttachments.length) {
         addMessage(m.content, messageType, {
           reasoningContent: getAssistantReasoning(m),
+          webActivity: m.webActivity,
         });
         const bubble=chatInner.lastElementChild?.querySelector('.bubble'),owner=getCurrentUserId();
         if ((m.interrupted === true || m.cancelled === true) && messageType === 'ai' && bubble) {
@@ -3299,10 +3303,10 @@ function renderCompletedDeepSeekResponse(requestContext, content, reasoningConte
   if (!isRequestVisible(requestContext) || !requestContext.bubble) return;
   if (requestContext.deep) {
     completeReasoningDisclosure(requestContext.bubble, reasoningContent);
-    renderSafeMarkdown(ensureAssistantContent(requestContext.bubble), content);
+    renderSafeMarkdown(ensureAssistantContent(requestContext.bubble), content, { translate: uiText });
     return;
   }
-  renderSafeMarkdown(requestContext.bubble, content);
+  renderSafeMarkdown(requestContext.bubble, content, { translate: uiText });
 }
 
 function addMessage(text, type, options = {}) {
@@ -3343,7 +3347,7 @@ function addMessage(text, type, options = {}) {
       });
       if (reasoningContent) completeReasoningDisclosure(bubble, reasoningContent);
       const contentTarget = reasoningContent ? ensureAssistantContent(bubble) : bubble;
-      renderSafeMarkdown(contentTarget, text);
+      renderSafeMarkdown(contentTarget, text, { activity: options.webActivity, translate: uiText });
     }
   } else {
     if (options.imageSrc && SAFE_INLINE_IMAGE_PATTERN.test(options.imageSrc)) {
@@ -3486,9 +3490,9 @@ function isRequestVisible(requestContext) {
   );
 }
 
-function renderRequestMarkdown(requestContext, target, markdown) {
+function renderRequestMarkdown(requestContext, target, markdown, streaming = false) {
   if (!isRequestVisible(requestContext) || !target) return;
-  renderSafeMarkdown(target, markdown);
+  renderSafeMarkdown(target, markdown, { streaming, translate: uiText });
 }
 
 function abortMissingTarget(requestContext) {
@@ -3751,7 +3755,7 @@ async function sendSunlandMessage(requestContext) {
         requestCoordinator.canCommitSemanticContext(requestContext),
       observationMode:
         requestContext.diagnostics?.observationMode ?? "off",
-      onDelta: text => renderRequestMarkdown(requestContext, requestContext.bubble, text),
+      onDelta: text => renderRequestMarkdown(requestContext, requestContext.bubble, text, true),
     });
 
     if (result.blocked) {
@@ -3778,32 +3782,6 @@ async function sendSunlandMessage(requestContext) {
       renderRequestError(requestContext, errorMessage);
     }
   }
-}
-
-function decorateVisibleCodeBlocks(requestContext) {
-  if (currentId !== requestContext.conversationId) return;
-  document.querySelectorAll("pre code").forEach(el => {
-    if (window.hljs?.highlightElement) window.hljs.highlightElement(el);
-    if (el.parentElement.querySelector(".copy-btn")) return;
-    const lang = el.className.match(/language-(\w+)/)?.[1];
-    if (lang) {
-      const langTag = document.createElement("span");
-      langTag.className = "lang-tag";
-      langTag.innerText = lang;
-      el.parentElement.appendChild(langTag);
-    }
-    const btn = document.createElement("button");
-    btn.className = "copy-btn";
-    btn.innerText = uiText("复制");
-    btn.onclick = () => {
-      navigator.clipboard.writeText(el.innerText).then(() => {
-        btn.innerText = uiText("已复制 ✓");
-        setTimeout(() => btn.innerText = uiText("复制"), 1500);
-      });
-    };
-    el.parentElement.style.position = "relative";
-    el.parentElement.appendChild(btn);
-  });
 }
 
 // Search UI stays inside the existing pending bubble and never enters history.
@@ -3849,6 +3827,25 @@ async function runDeepSeekRequest(requestContext) {
     requestContext.reasoningContent = "";
     let softTimeoutShown = false;
     let eventBuffer = "", completed = false;
+    let answerFrame = 0;
+    const requestAnswerFrame = callback => typeof window.requestAnimationFrame === "function"
+      ? window.requestAnimationFrame(callback)
+      : setTimeout(callback, 0);
+    const cancelAnswerFrame = frame => {
+      if (!frame) return;
+      if (typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(frame);
+      else clearTimeout(frame);
+    };
+    const renderStreamingAnswer = () => {
+      answerFrame = 0;
+      if (!isRequestVisible(requestContext)) return;
+      const follow = isNearBottom();
+      const contentTarget = requestContext.deep
+        ? ensureAssistantContent(requestContext.bubble)
+        : requestContext.bubble;
+      renderSafeMarkdown(contentTarget, fullText, { streaming: true, translate: uiText });
+      if (follow) chat.scrollTop = chat.scrollHeight;
+    };
     updateWebSearchStatus(requestContext, "searching");
     const timeoutId = setTimeout(() => {
       if (!softTimeoutShown && !fullText) {
@@ -4081,12 +4078,8 @@ async function runDeepSeekRequest(requestContext) {
               getHistorySync(requestContext.userId).checkpointRegeneration(requestContext.conversationId,fullText);
               requestContext.regenerationCheckpointAt = Date.now();
             }
-            if (isRequestVisible(requestContext)) {
-              const contentTarget = requestContext.deep
-                ? ensureAssistantContent(requestContext.bubble)
-                : requestContext.bubble;
-              renderSafeMarkdown(contentTarget, fullText);
-              if (isNearBottom()) chat.scrollTop = chat.scrollHeight;
+            if (!answerFrame && isRequestVisible(requestContext)) {
+              answerFrame = requestAnswerFrame(renderStreamingAnswer);
             }
           }
         }
@@ -4094,11 +4087,12 @@ async function runDeepSeekRequest(requestContext) {
 
       if (!requestCoordinator.canWrite(requestContext)) return;
       if ((serverTurn || requestContext.nativeFurry) && !completed) throw new Error('STREAM_INTERRUPTED');
+      const follow = isNearBottom();
       fullText = eventSummary ?? fullText;
       if (serverTurn) {
         renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
+        if (follow && isRequestVisible(requestContext)) chat.scrollTop = chat.scrollHeight;
         void scheduleManagedTitle(requestContext, fullText);
-        decorateVisibleCodeBlocks(requestContext);
         return;
       }
       if (requestContext.regenerationId) {
@@ -4112,14 +4106,15 @@ async function runDeepSeekRequest(requestContext) {
         createAssistantHistoryMessage(fullText, reasoning),
       )) return;
       renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
+      if (follow && isRequestVisible(requestContext)) chat.scrollTop = chat.scrollHeight;
       scheduleRequestTitle(requestContext, fullText);
       addRegenerateButton(requestContext, fullText);
-      decorateVisibleCodeBlocks(requestContext);
       return;
     } catch (err) {
       if (requestContext.controller.signal.aborted || err?.name === "AbortError") return;
       if (serverTurn) {
         if (requestCoordinator.canWrite(requestContext)) {
+          if (fullText) renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
           renderRequestError(requestContext, uiText("请求异常，请稍后重试"), { preserveResponse: Boolean(fullText) });
         }
         return;
@@ -4160,6 +4155,7 @@ async function runDeepSeekRequest(requestContext) {
       }
       return;
     } finally {
+      cancelAnswerFrame(answerFrame);
       clearTimeout(timeoutId);
       clearTimeout(hardTimeoutId);
       eventView?.element.remove();

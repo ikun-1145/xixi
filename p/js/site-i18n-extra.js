@@ -3395,6 +3395,11 @@
     "es": "Copiado ✓",
     "ko": "복사됨 ✓"
   },
+  "代码": {
+    "zh-Hant": "程式碼",
+    "es": "Código",
+    "ko": "코드"
+  },
   "复制失败": {
     "es": "Error al copiar",
     "ko": "복사 실패"

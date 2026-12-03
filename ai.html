@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
-<script defer src="p/js/site-i18n-extra.js?v=glass-home-announcements"></script>
-<script defer src="p/js/site-i18n.js?v=20261128-quiet-quota"></script>
+<script defer src="p/js/site-i18n-extra.js?v=20261203-markdown"></script>
+<script defer src="p/js/site-i18n.js?v=20261203-markdown"></script>
 
 <title>Sunland AI · Beta</title>
 <link rel="manifest" href="/manifest.json">
@@ -186,7 +186,7 @@ html.night .app-loading-spinner {
 }
 </style>
 <link rel="stylesheet" href="ai/frost-tokens.css?v=5">
-<link rel="stylesheet" href="ai/frost-chat.css?v=10">
+<link rel="stylesheet" href="ai/frost-chat.css?v=11">
 <link rel="stylesheet" href="ai/announcement-reminders.css">
 
 <!-- CSP for GeeTest -->
@@ -702,7 +702,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=20261201-storage-quota";
+  appScript.src = "ai/app.js?v=20261203-markdown";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });

@@ -32,6 +32,7 @@ test('city stop saves current partial text once and distinguishes cancellation',
     },
     appendRequestMessage: (_context, message) => saved.push({...message}),
     renderRequestError: (_context, message) => notices.push(message),
+    renderCompletedDeepSeekResponse() {},
     updateRequestUiState() {},
     createAssistantHistoryMessage,
     uiText: text => text,
@@ -85,8 +86,9 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
     appendRequestMessage: (_context, message) => history.push(message),
     createAssistantHistoryMessage: content => ({role: 'assistant', content}),
     renderSafeMarkdown: (element, text) => { element.textContent = text; },
-    isNearBottom: () => false, renderCompletedDeepSeekResponse: noop,
-    scheduleRequestTitle: noop, addRegenerateButton: noop, decorateVisibleCodeBlocks: noop,
+    isNearBottom: () => false,
+    renderCompletedDeepSeekResponse: ({bubble}, text) => { bubble.textContent = text; },
+    scheduleRequestTitle: noop, addRegenerateButton: noop,
     renderRequestError: (_context, message, options) => {
       if (!interrupted) assert.fail(message);
       errors.push([message, options.preserveResponse]);
