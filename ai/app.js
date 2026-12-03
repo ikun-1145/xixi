@@ -852,7 +852,7 @@ import {
   persistCurrentConversationId,
   restoreLocalConversationState,
 } from './conversation-recovery.js';
-import { renderSafeMarkdown } from './safe-markdown.js?v=20261203-markdown';
+import { renderSafeMarkdown } from './safe-markdown.js?v=20261203-markdown-2';
 import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId } from './history-sync.js?v=20261201-authoritative-history';
 import {
   conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
@@ -2429,7 +2429,7 @@ function stopRequest(requestContext, reason = "user") {
   }
   if (requestContext.turn && requestCoordinator.canWrite(requestContext)) {
     void cancelServerTurn(requestContext);
-  } else if (requestContext.nativeFurry && !requestContext.regenerationId && requestCoordinator.canWrite(requestContext)) {
+  } else if (requestContext.providerId === "deepseek" && !requestContext.regenerationId && requestCoordinator.canWrite(requestContext)) {
     const content = requestContext.partialContent || "";
     const reasoning = requestContext.reasoningContent || "";
     if (content || reasoning) {

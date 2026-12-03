@@ -86,8 +86,8 @@
 <script src="p/vendor/supabase-2.110.7.js"></script>
 <script src="ai/database-token-client.js?v=20261201-authoritative-history"></script>
 <script src="ai/pro-payment.js?v=20261201-pro-gift"></script>
-<link rel="preload" href="https://cdn.jsdelivr.net/npm/highlight.js/styles/github.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
-<script async src="https://cdn.jsdelivr.net/npm/highlight.js/highlight.min.js"></script>
+<link rel="preload" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" as="style" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous" onload="this.onload=null;this.rel='stylesheet'">
+<script async id="ai-highlight" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" integrity="sha384-RH2xi4eIQ/gjtbs9fUXM68sLSi99C7ZWBRX1vDrVv6GQXRibxXLbwO2NGZB74MbU" crossorigin="anonymous"></script>
 
 <link rel="stylesheet" href="ai/styles-1.css?v=20261019-web-search">
 <link rel="stylesheet" href="ai/styles-2.css?v=20261124-frost-motion-2">
@@ -661,6 +661,18 @@ child-src *;
     });
   }
 
+  window.aiHighlightReady = new Promise(resolve => {
+    if (window.hljs) return resolve(true);
+    const script = document.getElementById("ai-highlight");
+    script.addEventListener("load", () => resolve(Boolean(window.hljs)), { once: true });
+    script.addEventListener("error", () => resolve(false), { once: true });
+    window.addEventListener("load", () => resolve(Boolean(window.hljs)), { once: true });
+  });
+  window.aiHighlightDartReady = window.aiHighlightReady.then(loaded => loaded && loadOptionalScript(
+    "https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/dart.min.js",
+    "sha384-7uTDEXhVKbXA/HcXr3PjZh6Ig9OOAu/ZpWDXkdK3k9Ke+KOdipYda3eR+vfRQgq+",
+  ));
+
   async function loadOptionalMathRenderer() {
     const version = "0.18.4";
     const baseUrl = `https://cdn.jsdelivr.net/npm/katex@${version}/dist`;
@@ -702,7 +714,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=20261203-markdown";
+  appScript.src = "ai/app.js?v=20261203-markdown-2";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });
