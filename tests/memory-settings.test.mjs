@@ -27,7 +27,7 @@ test('memory rereads after renewal, keeps same-account drafts and ignores late p
     }
     return response(memory(owner));
   };
-  const context = vm.createContext({window, document, localStorage, location:window.location, fetch, AbortSignal,
+  const context = vm.createContext({window, document, localStorage, location:window.location, fetch, AbortSignal, TextEncoder,
     getVerifiedToken, getVerifiedUserId,
     IdentityAuthority:class extends IdentityAuthority { constructor() { super({fetchImpl:fetch}); } },
     renderSafeMarkdown(element, value) { element.textContent = value; },
@@ -46,6 +46,9 @@ test('memory rereads after renewal, keeps same-account drafts and ignores late p
   await request();
   document.querySelector('[data-memory=edit]').click();
   draft.value = '未保存的 Markdown';
+  draft.dispatchEvent(new window.Event('input'));
+  assert.equal(document.querySelector('#memory-progress').value, Buffer.byteLength(draft.value));
+  assert.equal(summary.hidden, true);
   document.querySelector('#memory').open = true;
 
   switchToken('renewed');
@@ -63,6 +66,7 @@ test('memory rereads after renewal, keeps same-account drafts and ignores late p
   assert.equal(editor.hidden, true);
   await setImmediate();
   assert.equal(summary.textContent, 'owner-two');
+  assert.equal(summary.hidden, false);
   assert.equal(draft.value, '');
   lateResponse(response(memory('old reply')));
   await late;

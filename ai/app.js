@@ -444,6 +444,8 @@ webSearchBtn.addEventListener("click", () => {
 });
 const previewBox = document.getElementById("uploadPreview");
 let pendingFiles = [];
+const composerDrafts = new Map();
+let composerScope = null;
 let providerCapabilityState = {
   deepThinking: true,
   fileUpload: true,
@@ -1270,6 +1272,10 @@ function setSession(identity) {
   window.SunlandAnnouncements?.sessionChanged();
   window.SunlandProPayment?.setIdentity(userId, getVerifiedToken(identity));
   if (previousUserId && previousUserId !== userId) {
+    composerDrafts.clear();
+    composerScope = null;
+    clearPendingAttachments();
+    input.value = '';
     stopProActivationPolling?.();
     stopProActivationPolling = null;
     deletedConversationIds.clear();
@@ -2411,8 +2417,24 @@ function getVisibleRequest() {
 }
 
 function updateRequestUiState() {
+  const temporary = isTemporaryChat(currentId);
+  const nextScope = temporary ? currentId : null;
+  if (nextScope !== composerScope) {
+    if (input.value || pendingFiles.length) {
+      composerDrafts.set(composerScope, {text:input.value, files:pendingFiles});
+    }
+    const draft = composerDrafts.get(nextScope);
+    composerDrafts.delete(nextScope);
+    composerScope = nextScope;
+    clearPendingAttachments();
+    updateProviderCapabilityUI();
+    input.value = draft?.text ?? '';
+    draft?.files.forEach(handleFile);
+    input.dispatchEvent(new Event('input'));
+  }
+  document.getElementById('temporaryChatBtn')?.setAttribute('aria-pressed', String(temporary));
   const temporaryNotice = document.getElementById('temporaryChatNotice');
-  if (temporaryNotice) temporaryNotice.hidden = !isTemporaryChat(currentId);
+  if (temporaryNotice) temporaryNotice.hidden = !temporary;
   const visibleRequest = getVisibleRequest();
   sendingLock = Boolean(visibleRequest);
   controller = visibleRequest?.controller ?? null;
@@ -3007,8 +3029,8 @@ function createNewChat(event, temporary = false) {
   animateEmptyChat();
   saveConversations();
   renderChatList();
-  updateModelUI();
   updateRequestUiState();
+  updateModelUI();
   closeSidebarDrawer();
   if (!temporary) void publishDeepSeekDraft(newChat, userId, event);
 }
@@ -4625,7 +4647,13 @@ window.addEventListener("pagehide", () => {
   void sunlandDiagnosticsRuntime.flush();
 }, { once: true });
 document.getElementById("newChatBtn").onclick = createNewChat;
-document.getElementById('temporaryChatBtn')?.addEventListener('click', event => createNewChat(event, true));
+document.getElementById('temporaryChatBtn')?.addEventListener('click', event => createNewChat(event, !isTemporaryChat(currentId)));
+for (const button of document.querySelectorAll('.exit-temporary-chat')) {
+  button.addEventListener('click', event => {
+    createNewChat(event);
+    if (!isTemporaryChat(currentId)) document.getElementById('temporaryChatBtn')?.focus();
+  });
+}
 document.getElementById("quickNewChat")?.addEventListener("click", createNewChat);
 
 function updateWelcomeGreeting() {

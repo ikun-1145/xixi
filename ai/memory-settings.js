@@ -11,6 +11,11 @@ const status = document.getElementById('memory-status');
 const importer = document.getElementById('memory-import');
 const imported = importer.querySelector('textarea');
 const actions = document.getElementById('memory-actions');
+const menu = document.getElementById('memory-menu');
+const heading = document.getElementById('memory-heading');
+const capacity = document.getElementById('memory-capacity');
+const progress = document.getElementById('memory-progress');
+const byteLabel = document.getElementById('memory-bytes');
 const auth = new IdentityAuthority();
 let saved;
 let baseline;
@@ -20,12 +25,41 @@ let verifiedCredential;
 let owner;
 
 const ownsMemory = () => Boolean(owner && verifiedCredential === localStorage.getItem('token'));
+const translate = text => window.SiteI18n?.translate(text) ?? text;
+
+function closeMenu() {
+  menu.open = false;
+  menu.querySelector('summary').focus();
+}
+
+menu.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !menu.open) return;
+  event.preventDefault();
+  closeMenu();
+});
+
+function renderCapacity(memory, editing) {
+  capacity.hidden = !memory;
+  if (!memory) {
+    progress.value = 0;
+    byteLabel.textContent = '';
+    return;
+  }
+  const used = editing ? new TextEncoder().encode(draft.value).length : memory.usedBytes;
+  const bytes = new Intl.NumberFormat(document.documentElement.lang, {style:'unit', unit:'byte'});
+  progress.max = memory.maxBytes;
+  progress.value = used;
+  capacity.classList.toggle('over-limit', used > memory.maxBytes);
+  byteLabel.textContent = `${bytes.format(used)} / ${bytes.format(memory.maxBytes)}`;
+}
 
 function render() {
   const memory = ownsMemory() ? saved : undefined;
   const editing = Boolean(memory && baseline != null);
   const conflict = editing && memory.revision !== baseline;
   editor.hidden = !editing;
+  summary.hidden = editing && !conflict;
+  heading.textContent = translate(editing ? '编辑记忆总结' : '记忆总结');
   enabled.checked = memory?.enabled === true;
   enabled.disabled = Boolean(pending || !memory || editing);
   for (const button of actions.querySelectorAll('[data-memory]')) {
@@ -36,9 +70,9 @@ function render() {
       (action === 'save' && conflict) || (['copy','download'].includes(action) && !memory?.content));
   }
   const lang = document.documentElement.lang;
-  const bytes = new Intl.NumberFormat(lang, {style:'unit', unit:'byte'});
-  meta.textContent = memory ? `${memory.usedBytes} / ${bytes.format(memory.maxBytes)}${memory.updatedAt ?
-    ` · ${new Date(memory.updatedAt).toLocaleString(lang)}` : ''}` : '尚未读取云端记忆';
+  meta.textContent = memory ? (memory.updatedAt ? new Date(memory.updatedAt).toLocaleString(lang) : '') :
+    translate('尚未读取云端记忆');
+  renderCapacity(memory, editing);
   if (memory?.content) renderSafeMarkdown(summary, memory.content, {allowImages:false});
   else summary.textContent = memory ? (window.SiteI18n?.translate('还没有记忆。') ?? '还没有记忆。') : '';
 }
@@ -99,7 +133,10 @@ enabled.onchange = () => {
 };
 
 actions.addEventListener('click', async event => {
-  const action = event.target.closest('button')?.dataset.memory;
+  const button = event.target.closest('button[data-memory]');
+  if (!button) return;
+  const action = button.dataset.memory;
+  if (menu.contains(button)) closeMenu();
   if (action === 'read') return request('read');
   if (pending || !saved || !ownsMemory()) return;
   if (action === 'edit') { draft.value = saved.content; baseline = saved.revision; }
@@ -128,7 +165,11 @@ actions.addEventListener('click', async event => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   render();
+  if (action === 'edit') draft.focus();
+  if (action === 'cancel') actions.querySelector('[data-memory=edit]').focus();
 });
+
+draft.addEventListener('input', () => { if (ownsMemory() && baseline != null) renderCapacity(saved, true); });
 
 importer.querySelector('input').onchange = async event => {
   const file = event.target.files?.[0];
@@ -150,12 +191,14 @@ importer.onclose = () => {
   draft.value = importer.returnValue === 'append' && saved.content ? `${saved.content}\n\n${text}` : text;
   baseline = importRevision;
   render();
+  draft.focus();
 };
 
 function invalidateCredential() {
   pending = verifiedCredential = undefined;
   auth.clear();
   status.textContent = '';
+  menu.open = false;
   if (importer.open) importer.close('cancel');
 }
 
