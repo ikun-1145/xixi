@@ -86,8 +86,9 @@
 <script src="p/vendor/supabase-2.110.7.js"></script>
 <script src="ai/database-token-client.js?v=20261201-authoritative-history"></script>
 <script src="ai/pro-payment.js?v=20261201-pro-gift"></script>
-<link rel="preload" href="https://cdn.jsdelivr.net/npm/highlight.js/styles/github.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
-<script async src="https://cdn.jsdelivr.net/npm/highlight.js/highlight.min.js"></script>
+<link rel="preload" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" as="style" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous" onload="this.onload=null;this.rel='stylesheet'">
+<script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" integrity="sha384-RH2xi4eIQ/gjtbs9fUXM68sLSi99C7ZWBRX1vDrVv6GQXRibxXLbwO2NGZB74MbU" crossorigin="anonymous"></script>
+<script defer id="ai-highlight-dart" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/dart.min.js" integrity="sha384-7uTDEXhVKbXA/HcXr3PjZh6Ig9OOAu/ZpWDXkdK3k9Ke+KOdipYda3eR+vfRQgq+" crossorigin="anonymous"></script>
 
 <link rel="stylesheet" href="ai/styles-1.css?v=20261019-web-search">
 <link rel="stylesheet" href="ai/styles-2.css?v=20261124-frost-motion-2">
@@ -702,7 +703,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=20261203-markdown";
+  appScript.src = "ai/app.js?v=20261203-markdown-2";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });

@@ -17,7 +17,7 @@ const source = readFileSync(new URL('../ai/app.js', import.meta.url), 'utf8');
 const requestSource = source.slice(source.indexOf('async function runDeepSeekRequest('),
   source.indexOf('const lastRealSendByConversation'));
 
-test('city stop saves current partial text once and distinguishes cancellation', () => {
+test('stopping a DeepSeek reply saves partial text once and distinguishes cancellation', () => {
   const saved = [];
   const notices = [];
   const stop = vm.runInNewContext(source.slice(source.indexOf('function stopRequest('),
@@ -37,11 +37,15 @@ test('city stop saves current partial text once and distinguishes cancellation',
     createAssistantHistoryMessage,
     uiText: text => text,
   });
-  const current = {active:true, nativeFurry:true, partialContent:'已收到'};
+  const current = {active:true, providerId:'deepseek', partialContent:'已收到'};
   assert.equal(stop(current), true);
   assert.equal(stop(current), false);
-  assert.equal(stop({active:true, nativeFurry:true}, 'timeout'), true);
-  assert.deepEqual(saved, [{role:'assistant', content:'已收到', cancelled:true}]);
+  assert.equal(stop({active:true, providerId:'deepseek', nativeFurry:true, partialContent:'兽聚回复'}, 'timeout'), true);
+  assert.equal(stop({active:true, providerId:'deepseek'}, 'timeout'), true);
+  assert.deepEqual(saved, [
+    {role:'assistant', content:'已收到', cancelled:true},
+    {role:'assistant', content:'兽聚回复', interrupted:true},
+  ]);
   assert.deepEqual(notices, ['回复超时']);
 });
 

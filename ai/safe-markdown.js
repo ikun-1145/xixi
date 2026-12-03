@@ -77,8 +77,17 @@ function decorateMarkdown(fragment, {streaming, translate}) {
   for (const code of fragment.querySelectorAll('pre > code')) {
     const raw = code.textContent;
     const language = [...code.classList].find(name => name.startsWith('language-'))?.slice(9);
-    if (!streaming && raw.length <= 20000 && language && window.hljs?.getLanguage(language)) {
-      try { window.hljs.highlightElement(code); } catch { code.textContent = raw; }
+    if (!streaming && raw.length <= 20000 && language) {
+      const highlight = () => {
+        if (!window.hljs?.getLanguage(language)) return;
+        try { window.hljs.highlightElement(code); } catch { code.textContent = raw; }
+      };
+      if (window.hljs?.getLanguage(language)) highlight();
+      else if (document.readyState !== 'complete') {
+        document.getElementById('ai-highlight-dart')?.addEventListener('load', () => {
+          if (code.isConnected) highlight();
+        }, {once: true});
+      }
     }
     const pre = code.parentNode;
     const block = document.createElement('div');
