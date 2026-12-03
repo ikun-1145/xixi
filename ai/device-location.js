@@ -66,9 +66,18 @@ if (settings) {
   const refresh = async () => {
     const state = await locationPermission();
     const message = {granted:'已授权 · 由浏览器管理精度', denied:'系统未授权', prompt:'尚未授权',
-      unknown:'由浏览器管理', unsupported:'此设备不支持'}[state];
-    document.getElementById('deviceLocationPermission').textContent = window.SiteI18n?.translate(message) ?? message;
+      unknown:'无法读取权限状态', unsupported:'此设备不支持'}[state];
+    const status = document.getElementById('deviceLocationPermission');
+    status.dataset.permission = state;
+    status.textContent = window.SiteI18n?.translate(message) ?? message;
+    document.getElementById('deviceLocationHelp').hidden = state === 'unsupported';
   };
   window.addEventListener('focus', refresh);
+  window.addEventListener('site-language-change', refresh);
+  if (locationSupported()) {
+    void navigator.permissions?.query({name:'geolocation'}).then(permission => {
+      permission.addEventListener('change', refresh);
+    }).catch(() => {});
+  }
   void refresh();
 }

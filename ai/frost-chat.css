@@ -111,7 +111,7 @@ html:is(.night, .dark) body.frost-chat #app {
 }
 .frost-chat #avatarBtn { border-radius: 50%; font-size: 1rem; }
 .frost-chat #avatarBtn:hover { transform: none; }
-.frost-chat :is(#menuToggle, #quickNewChat) {
+.frost-chat :is(#menuToggle, #quickNewChat, #temporaryChatBtn) {
   display: grid;
   place-items: center;
   flex: 0 0 var(--frost-control);
@@ -125,6 +125,48 @@ html:is(.night, .dark) body.frost-chat #app {
   color: var(--frost-text);
   font-size: 1.125rem;
   cursor: pointer;
+}
+.frost-chat #temporaryChatBtn[aria-pressed="true"] {
+  color: var(--frost-brand);
+  border-color: currentColor;
+  background: var(--frost-tint);
+}
+.frost-chat #temporaryChatNotice:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  width: min(calc(100% - 24px), var(--reading-width));
+  margin-inline: auto;
+  padding: 2px 12px;
+  border: 1px solid var(--frost-line);
+  border-radius: var(--frost-radius);
+  background: var(--frost-tint);
+  color: var(--frost-body);
+  font-size: var(--frost-small);
+}
+.frost-chat .exit-temporary-chat {
+  min-height: var(--frost-control);
+  border: 0;
+  background: transparent;
+  color: var(--frost-brand);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.frost-chat #temporaryChatNotice .exit-temporary-chat { margin-inline-start: auto; }
+.frost-chat .temporary-welcome .exit-temporary-chat { margin-top: 12px; }
+.frost-chat .temporary-welcome,
+.frost-chat #chat:has(#temporaryChatNotice:not([hidden])) :is(.welcome-intro:not(.temporary-welcome), .welcome-shortcuts),
+.frost-chat #chat:has(#chatInner:empty) #temporaryChatNotice { display: none; }
+.frost-chat #chat:has(#temporaryChatNotice:not([hidden])) #welcome { min-height: 0; flex: 1; }
+.frost-chat #chat:has(#temporaryChatNotice:not([hidden])) .temporary-welcome { display: block; }
+.frost-chat .temporary-welcome .ui-svg-icon {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 12px;
+  color: var(--frost-brand);
 }
 .frost-chat .top-actions > .ghost-btn {
   min-height: 38px;

@@ -40,7 +40,8 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
     restoreLoginPromise: null, restoreLoginPromiseVersion: 0,
     stopProActivationPolling: null, deletedConversationIds: new Set(), deletingConversationIds: new Set(),
     history: [{ role: 'system' }], conversations: [], currentId: null, currentProfile: null,
-    pendingFiles: [], syncTimer: null, chatRenderVersion: 0, accountBanned: false,
+    pendingFiles: [], composerDrafts: new Map(), composerScope: null,
+    syncTimer: null, chatRenderVersion: 0, accountBanned: false,
     usageVersion: 0, hideGlobalLoading: noop, sessionReady: false, lastIdentityErrorReason: '',
     requestCoordinator: { requests: new Map(), abort: noop, finish: noop },
     chatInner: { replaceChildren: () => effects.push('clear-chat'), style: {} },
@@ -291,9 +292,17 @@ test('request writes remain valid across normal token refresh but not across a n
   const coordinator = new RequestCoordinator({ getConversation: () => conversation,
     getCurrentUserId: () => app.context.getCurrentUserId(), getSessionGeneration: () => app.context.sessionGeneration });
   const request = coordinator.begin({ conversation, identity: app.context.session.identity, userId: 'A', providerId: 'deepseek' });
+  app.context.input.value = 'temporary draft';
+  app.context.composerScope = 'tmp-memory-test';
+  app.context.composerDrafts.set(null, {text:'normal draft', files:[]});
   const renewed = app.resolve({ force: true }); app.refreshes[1].resolve(responseFor('A', 2)); await renewed;
   assert.equal(coordinator.canWrite(request), true);
+  assert.equal(app.context.input.value, 'temporary draft');
+  assert.equal(app.context.composerDrafts.get(null).text, 'normal draft');
   app.context.clearVerifiedSession();
+  assert.equal(app.context.input.value, '');
+  assert.equal(app.context.composerScope, null);
+  assert.equal(app.context.composerDrafts.size, 0);
   const restored = app.resolve(); app.refreshes[2].resolve(responseFor('A', 2)); await restored;
   assert.equal(coordinator.canWrite(request), false);
   assert.equal(coordinator.appendMessage(request, { role: 'assistant', content: 'old private answer' }), false);
