@@ -52,7 +52,7 @@ test('removes img onerror payloads', () => {
   renderSafeMarkdown(target, '<img src=x onerror="window.__xss = true">');
 
   assert.equal(target.querySelector('img'), null);
-  assert.doesNotMatch(target.innerHTML, /onerror/i);
+  assert.equal(target.querySelector('[onerror]'), null);
   assert.equal(dom.window.__xss, undefined);
 });
 
@@ -90,7 +90,7 @@ test('removes SVG and MathML executable content', () => {
 
   assert.equal(target.querySelector('svg'), null);
   assert.equal(target.querySelector('math'), null);
-  assert.doesNotMatch(target.innerHTML, /onload|onclick/i);
+  assert.equal(target.querySelector('[onload], [onclick]'), null);
   assert.equal(dom.window.__svgXss, undefined);
   assert.equal(dom.window.__mathXss, undefined);
 });
@@ -107,7 +107,8 @@ test('removes embedded documents, plugins, and event handler attributes', () => 
   );
 
   assert.equal(target.querySelector('iframe, object, embed'), null);
-  assert.equal(target.querySelector('a')?.hasAttribute('onclick'), false);
+  assert.equal(target.querySelector('a, [onclick]'), null);
+  assert.match(target.textContent, /安全链接/);
 });
 
 test('sanitizes malicious assistant content again after history reload', () => {
@@ -132,7 +133,7 @@ test('sanitizes malicious assistant content again after history reload', () => {
   renderSafeMarkdown(secondPage.target, restored.history[1].content);
 
   assert.equal(secondPage.target.querySelector('img, svg'), null);
-  assert.doesNotMatch(secondPage.target.innerHTML, /onerror|onload/i);
+  assert.equal(secondPage.target.querySelector('[onerror], [onload]'), null);
   assert.equal(secondPage.dom.window.__historyXss, undefined);
   assert.match(secondPage.target.textContent, /已恢复/);
 });
@@ -172,12 +173,37 @@ test('fails closed to plain text if the sanitizer is unavailable', () => {
   assert.equal(target.textContent, '<img src=x onerror=alert(1)>**文本**');
 });
 
+test('keeps unfinished code visible and resolves only structured sources', () => {
+  const { target } = createPage();
+  const activity = [{type: 'search_result', source: {id: 1, site: 'Node.js', url: 'https://nodejs.org/learn'}}];
+  const markdown = '[1](sunland-source:1) [2](sunland-source:2)\n\n```js\nconst value = 42;';
+  renderSafeMarkdown(target, markdown, {activity, streaming: true});
+  assert.equal(target.querySelector('pre code').textContent.trimEnd(), 'const value = 42;');
+  assert.equal(target.querySelectorAll('a[href]').length, 1);
+  assert.equal(target.querySelector('.markdown-sources'), null);
+
+  renderSafeMarkdown(target, `${markdown}\n\`\`\``, {activity});
+  assert.equal(target.querySelector('.markdown-code-toolbar span').textContent, 'js');
+  assert.equal(target.querySelector('.markdown-sources a').href, 'https://nodejs.org/learn');
+});
+
+test('loads only safe Markdown images without cross-origin credentials or referrers', () => {
+  const { target } = createPage();
+  renderSafeMarkdown(target, '![logo](https://example.org/logo.png) ![私有](/private.png) ![非法](data:image/png;base64,AA)');
+  const images = target.querySelectorAll('img');
+  assert.equal(images.length, 1);
+  assert.equal(images[0].src, 'https://example.org/logo.png');
+  assert.equal(images[0].crossOrigin, 'anonymous');
+  assert.equal(images[0].referrerPolicy, 'no-referrer');
+  assert.match(target.textContent, /私有.*非法/);
+});
+
 test('all dynamic AI and history Markdown paths use the shared renderer', () => {
   assert.doesNotMatch(aiApp, /marked\.parse/);
   assert.match(aiApp, /renderHistory\.filter\(message => message\.role !== "system"\)[\s\S]*?addMessage\(m\.content/);
   assert.match(aiApp, /renderRequestMarkdown\(requestContext, requestContext\.bubble, text/);
   assert.match(aiApp, /renderSafeMarkdown\(view\.content, reasoningContent\)/);
-  assert.match(aiApp, /renderSafeMarkdown\(contentTarget, fullText\)/);
+  assert.match(aiApp, /renderSafeMarkdown\(contentTarget, fullText, [^\n]*streaming: true/);
   assert.match(aiApp, /options\.thinking === true/);
   assert.doesNotMatch(aiApp, /reasoningDiv\.style\.cssText/);
   assert.doesNotMatch(aiApp, /title\.replace\([^\n]+<mark/);

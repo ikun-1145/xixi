@@ -413,7 +413,7 @@ test('live app binds async writes, title generation, abort, and delayed renderin
   const deepEnd = aiApp.indexOf('const lastRealSendByConversation', deepStart);
   const deepBlock = aiApp.slice(deepStart, deepEnd);
   const sunlandStart = aiApp.indexOf('async function sendSunlandMessage');
-  const sunlandEnd = aiApp.indexOf('function decorateVisibleCodeBlocks', sunlandStart);
+  const sunlandEnd = aiApp.indexOf('function updateWebSearchStatus', sunlandStart);
   const sunlandBlock = aiApp.slice(sunlandStart, sunlandEnd);
   const loadStart = aiApp.indexOf('function loadChat');
   const loadEnd = aiApp.indexOf('input.addEventListener("input"', loadStart);
