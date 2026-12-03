@@ -834,6 +834,7 @@ item.style.borderRadius = "12px";
 // 分支会用到这个 registry。
 import { createProviderRegistry } from './providers/registry.js';
 import { installAnnouncementReminders } from './announcement-reminders.js';
+import { installAchievementReminders } from './achievement-reminders.js';
 import { classifyAiResponseError } from './ai-request-errors.js?v=quiet-quota';
 import { readUsage, watchUsage } from './usage.js';
 import {
@@ -1271,6 +1272,7 @@ function setSession(identity) {
   window.session = session;
   window.SunlandAnnouncements?.sessionChanged();
   window.SunlandProPayment?.setIdentity(userId, getVerifiedToken(identity));
+  window.SunlandAchievements?.sessionChanged();
   if (previousUserId && previousUserId !== userId) {
     composerDrafts.clear();
     composerScope = null;
@@ -2443,6 +2445,7 @@ function updateRequestUiState() {
   input.readOnly = sendingLock || readOnly;
   sendBtn.disabled = readOnly;
   window.SunlandAnnouncements?.activityChanged();
+  window.SunlandAchievements?.activityChanged();
   document.body.classList.toggle("thinking-mode", sendingLock);
   sendBtn.innerText = sendingLock ? "■" : "↑";
   sendBtn.setAttribute("aria-label", uiText(sendingLock ? "停止当前对话生成" : "发送消息"));
@@ -4842,6 +4845,19 @@ window.SunlandAnnouncements = installAnnouncementReminders({
   isBusy() {
     return accountBanned || requestCoordinator.size > 0 || isLoadingHistory ||
       (document.activeElement === input && Boolean(input.value.trim())) ||
+      Boolean(document.querySelector('body[aria-busy="true"], #loadingBar.active, .modal.active, [role="alertdialog"], #modelMenu.show, #userMenu.show'));
+  },
+});
+window.SunlandAchievements = installAchievementReminders({
+  getCredential() {
+    if (accountBanned) return null;
+    const identity = getCurrentVerifiedIdentity();
+    const token = getVerifiedToken(identity);
+    return token ? { token, userId: getVerifiedUserId(identity), background: true } : null;
+  },
+  request: (url, options, credential) => authenticatedFetch(url, options, false, credential),
+  isBusy() {
+    return requestCoordinator.size > 0 || isLoadingHistory || document.activeElement === input || pendingFiles.length > 0 ||
       Boolean(document.querySelector('body[aria-busy="true"], #loadingBar.active, .modal.active, [role="alertdialog"], #modelMenu.show, #userMenu.show'));
   },
 });

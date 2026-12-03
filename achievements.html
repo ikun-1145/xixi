@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>成就中心 · Sunland AI</title>
+  <script defer src="p/js/site-i18n-extra.js"></script>
+  <script defer src="p/js/site-i18n.js?v=20261203-memory-ui"></script>
+  <link rel="stylesheet" href="p/css/icons.css?v=20260829-1">
+  <link rel="stylesheet" href="ai/frost-tokens.css?v=5">
+  <link rel="stylesheet" href="ai/achievements.css">
+</head>
+<body class="frost-tool achievement-page" data-site-i18n-ignore>
+  <header class="achievement-top">
+    <a class="achievement-button" id="achievement-back" href="ai_settings.html">←</a>
+    <span>Sunland AI</span>
+  </header>
+  <main class="achievement-main">
+    <section class="achievement-hero" aria-labelledby="achievement-title">
+      <div>
+        <p class="achievement-eyebrow" data-ach-i18n="collection">徽章收藏</p>
+        <h1 id="achievement-title" data-ach-i18n="title">成就中心</h1>
+        <p data-ach-i18n="tagline">每一次探索，都值得收藏。</p>
+      </div>
+      <div class="achievement-count" id="achievement-count" hidden>
+        <span id="achievement-count-label"></span>
+        <progress id="achievement-count-meter" aria-labelledby="achievement-count-label"></progress>
+      </div>
+    </section>
+    <div class="achievement-toolbar" id="achievement-toolbar" hidden>
+      <div class="achievement-filters">
+        <button type="button" class="achievement-button" data-filter="all" data-ach-i18n="all"></button>
+        <button type="button" class="achievement-button" data-filter="recent" data-ach-i18n="recent"></button>
+        <button type="button" class="achievement-button" data-filter="next" data-ach-i18n="next"></button>
+      </div>
+      <label class="achievement-category">
+        <span data-ach-i18n="category"></span>
+        <select id="achievement-category" class="achievement-button"></select>
+      </label>
+    </div>
+    <div class="achievement-status">
+      <p id="achievement-status" role="status">正在读取成就…</p>
+      <button id="achievement-retry" type="button" class="achievement-button" data-ach-i18n="retry" hidden></button>
+      <a id="achievement-login" class="achievement-button" href="login.html?return=ai_settings.html" data-ach-i18n="signIn" hidden></a>
+    </div>
+    <div id="achievement-grid" class="achievement-grid"></div>
+    <section class="achievement-preferences" id="achievement-preferences" hidden>
+      <label for="achievement-notifications" data-ach-i18n="notifications"></label>
+      <input type="checkbox" id="achievement-notifications" role="switch" aria-describedby="achievement-preference-note">
+      <p id="achievement-preference-note" data-ach-i18n="preference"></p>
+      <p id="achievement-preference-status" role="status"></p>
+    </section>
+  </main>
+  <dialog id="achievement-detail" class="achievement-detail" aria-labelledby="achievement-detail-title"></dialog>
+  <script src="p/vendor/supabase-2.110.7.js"></script>
+  <script src="ai/database-token-client.js"></script>
+  <script type="module" src="ai/achievements.js"></script>
+</body>
+</html>

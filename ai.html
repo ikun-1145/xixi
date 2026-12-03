@@ -188,6 +188,7 @@ html.night .app-loading-spinner {
 <link rel="stylesheet" href="ai/frost-tokens.css?v=5">
 <link rel="stylesheet" href="ai/frost-chat.css?v=12">
 <link rel="stylesheet" href="ai/announcement-reminders.css">
+<link rel="stylesheet" href="ai/achievements.css">
 
 <!-- CSP for GeeTest -->
 <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:;
@@ -725,7 +726,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=20261203-memory-ui";
+  appScript.src = "ai/app.js?v=20261203-achievements";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });

@@ -1169,6 +1169,13 @@ body.dark .avatar-upload-hint {
         </div>
         <div class="row-value" id="userId" style="font-size:11px;font-family:monospace;">--</div>
       </div>
+      <a class="row settings-link" id="achievementSettingsEntry" href="achievements.html" data-site-i18n-ignore>
+        <div class="row-left">
+          <div class="row-icon" style="background:rgba(99,102,241,0.1)"><span class="ui-svg-icon icon-star" aria-hidden="true"></span></div>
+          <div class="row-label"><span data-ach-i18n="title">成就中心</span><small data-ach-i18n="entry">收藏徽章、查看解锁进度</small></div>
+        </div>
+        <span class="row-value" aria-hidden="true">›</span>
+      </a>
     </div>
 
 
@@ -2105,6 +2112,12 @@ document.querySelectorAll("a").forEach(a => {   a.addEventListener("click", () =
 <script type="module" src="ai/announcement-entry.js"></script>
 <script type="module" src="ai/sunland-beta-diagnostics.js"></script>
 <script type="module" src="ai/account-delete.js"></script>
+<script type="module">
+  import { localizeAchievements } from './ai/achievements-copy.js';
+  const localize = () => localizeAchievements(document.getElementById('achievementSettingsEntry'));
+  localize();
+  window.addEventListener('site-language-change', localize);
+</script>
 
 <div id="loadingBar" aria-hidden="true"><span class="bar"></span></div>
 <dialog
