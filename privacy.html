@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script defer src="p/js/site-i18n-extra.js?v=20260808-2"></script>
-  <script defer src="p/js/site-i18n.js?v=20260808-2"></script>
+  <script defer src="p/js/site-i18n.js?v=20261203-memory"></script>
   <title>Sunland AI · Beta 隐私政策</title>
   <!-- 网站 favicon -->
   <link rel="icon" type="image/png" href="/favicon.png">
@@ -152,6 +152,11 @@
 <p>本服务不面向未满18周岁的未成年人提供，如您属于未成年人，请在监护人指导下使用。</p>
 
 ---
+
+<h2>全局记忆</h2>
+<p>全局记忆默认关闭。开启后，DeepSeek 可以从本轮聊天中提炼、维护一份与账号绑定的 Markdown 总结；它保存在 Supabase，在其他设备打开记忆设置或发送消息时读取。使用记忆时，总结会作为生成上下文发送给 DeepSeek。记忆不会发送给合作方会员接口。</p>
+<p>你可以查看、编辑、导入、导出、关闭或清除记忆。关闭后停止自动使用和更新，保留已有总结；清除后云端总结会被清空，删除账号也会移除记忆。清除记忆不删除聊天记录；信息仍可能在原对话中使用，如需完全移除，请同时删除对应聊天记录。</p>
+<p>临时对话不会读取或修改全局记忆，也不会跨设备同步；内容仍会发送给所选 AI 服务处理，适用正常服务的处理规则。</p>
 
 <h2>设备位置</h2>
 <p>霜蓝 AI 仅在你当前的问题需要当前位置时使用前台定位，例如查询当地天气、附近兽聚或获取当前位置。首次使用需授权；可在「数据与隐私」关闭 AI 位置访问，或在设备系统设置或浏览器网站设置撤回授权。拒绝后仍可手动输入城市，服务不会使用 IP 定位替代。我们不会持续追踪或建立位置历史。</p>

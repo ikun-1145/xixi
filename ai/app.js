@@ -1801,6 +1801,11 @@ function positionModelMenu(selector, menu) {
 
       // ⭐ Sunland AI（新增分支，完全独立于下面 DeepSeek 的现有逻辑）
       if (model.provider === "sunland") {
+        if (isTemporaryChat(c?.id)) {
+          showToast(uiText('临时对话使用 DeepSeek。'));
+          modelMenu.classList.remove('show');
+          return;
+        }
         if (hasStarted && c.provider !== "sunland") {
           showToast(getProviderBindingMessage(c));
           modelMenu.classList.remove("show");
@@ -2406,6 +2411,8 @@ function getVisibleRequest() {
 }
 
 function updateRequestUiState() {
+  const temporaryNotice = document.getElementById('temporaryChatNotice');
+  if (temporaryNotice) temporaryNotice.hidden = !isTemporaryChat(currentId);
   const visibleRequest = getVisibleRequest();
   sendingLock = Boolean(visibleRequest);
   controller = visibleRequest?.controller ?? null;
@@ -2487,6 +2494,10 @@ let lastUserMessage = null;
 
 
 let syncTimer = null;
+
+function isTemporaryChat(id) {
+  return typeof id === 'string' && id.startsWith('tmp-memory-');
+}
 let cloudSyncRequest = null;
 let historyRetryTimer = null;
 let historyRetryAttempts = 0;
@@ -2730,16 +2741,17 @@ async function syncFromCloudForUser(userId) {
       const old = JSON.stringify(current);
       const busy = new Set(conversations.filter(record => requestCoordinator.activeForConversation(record.id))
         .map(record => conversationIdKey(record.id)));
-      sync.reconcileDeltas(conversations, id => busy.has(id), (records, state) => {
+      const temporary = conversations.filter(record => isTemporaryChat(record.id));
+      sync.reconcileDeltas(conversations.filter(record => !isTemporaryChat(record.id)), id => busy.has(id), (records, state) => {
         const next = records.filter(record => !isConversationDeleted(record))
           .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         const restored = next.find(row => row.id === vault.snapshot.branchSelection);
-        const selected = restored || next.find(row => conversationIdKey(row.id) === conversationIdKey(currentId)) || next[0];
+        const selected = restored || [...temporary, ...next].find(row => conversationIdKey(row.id) === conversationIdKey(currentId)) || next[0];
         const branchRestores = restored ? Object.fromEntries(Object.entries(vault.snapshot.branchRestores || {})
           .filter(([, command]) => command.target_id !== restored.id)) : undefined;
-        vault.update({ records: next, currentId: selected?.id ?? null, sync: state,
+        vault.update({ records: next, currentId: isTemporaryChat(selected?.id) ? null : selected?.id ?? null, sync: state,
           ...(restored ? { branchSelection: null, branchRestores } : {}) });
-        conversations = next;
+        conversations = [...temporary, ...next];
         currentId = selected?.id ?? null;
         renderChatList();
         if (!selected && current) chatInner.replaceChildren();
@@ -2757,7 +2769,7 @@ async function syncFromCloudForUser(userId) {
     catch (error) { failure ||= error; }
     try {
       await sync.save(() => filterConversationsForUser(conversations, userId)
-        .filter(record => record.id !== PROFILE_META_ID && !isConversationDeleted(record)), vault.legacyBranches());
+        .filter(record => record.id !== PROFILE_META_ID && !isTemporaryChat(record.id) && !isConversationDeleted(record)), vault.legacyBranches());
       vault.markLegacyBranchesRead();
     } catch (error) {
       failure ||= error;
@@ -2806,13 +2818,14 @@ function scheduleHistorySync(userId) {
 function persistConversationStateLocally(userId) {
   if (!userId || getCurrentUserId() !== userId) return false;
   const vault = getHistoryVault(userId);
-  try { vault.update({records:conversations,currentId}); }
+  const persistedId = isTemporaryChat(currentId) ? null : currentId;
+  try { vault.update({records:conversations.filter(record => !isTemporaryChat(record.id)),currentId:persistedId}); }
   catch(error) { console.warn("本地对话缓存保存失败:",error); throw error; }
   const conversationsSaved = true;
   const currentIdSaved = persistCurrentConversationId(
     localStorage,
     userId,
-    currentId,
+    persistedId,
   );
   return conversationsSaved && currentIdSaved;
 }
@@ -2849,6 +2862,14 @@ async function deleteConversationForCurrentUser(targetConversation) {
   }
   if (deletingConversationIds.has(targetKey)) return false;
   if (!confirm("确定删除这个对话吗？删除后无法恢复。")) return false;
+  if (isTemporaryChat(target.id)) {
+    const active = requestCoordinator.activeForConversation(target.id);
+    if (active) stopRequest(active);
+    conversations = conversations.filter(row => row !== target);
+    if (currentId === target.id) createNewChat();
+    renderChatList();
+    return true;
+  }
 
   const sync = getHistorySync(userId);
   const targetWasCurrentAtStart = conversationIdKey(currentId) === targetKey;
@@ -2939,7 +2960,7 @@ async function publishDeepSeekDraft(conversation, owner, event) {
   }
 }
 
-function createNewChat(event) {
+function createNewChat(event, temporary = false) {
   const userId = getCurrentUserId();
   if (!userId) {
     showToast(SUNLAND_LOGIN_STATE_MESSAGE);
@@ -2948,8 +2969,8 @@ function createNewChat(event) {
   deepMode = false;
   updateDeepButton();
   // ⭐ 如果最新对话是空的（只有 system），直接跳转，不新建
-  if (conversations.length) {
-    const latest = conversations[0];
+  if (!temporary && conversations.length) {
+    const latest = conversations.find(row => !isTemporaryChat(row.id));
     if (latest && !hasConversationStarted(latest)) {
       void publishDeepSeekDraft(latest, userId, event);
       if (currentId !== latest.id) loadChat(latest.id, { animate: true });
@@ -2961,11 +2982,15 @@ function createNewChat(event) {
     // 🆕 默认绑定 DeepSeek（与改造前完全一致的默认行为）；用户可以在对话
     // 还是空的时候，通过右下角模型选择器切到 Sunland AI —— 一旦发出第一
     // 条消息，provider 就锁定，需要新建对话才能更换。
-    provider: currentCatalogProvider(),
-    model: currentModel,
+    provider: temporary ? 'deepseek' : currentCatalogProvider(),
+    model: temporary ? (findModel(modelCatalog, 'deepseek', currentModel)?.modelName || 'deepseek-v4-flash') : currentModel,
     userId,
-    title: "新对话",
+    title: temporary ? '临时对话' : '新对话',
   });
+  if (temporary) {
+    newChat.id = `tmp-memory-${newChat.id}`;
+    currentModel = newChat.model;
+  }
   newChat.history = history.filter(message => message?.role === "system");
   const id = newChat.id;
 
@@ -2985,7 +3010,7 @@ function createNewChat(event) {
   updateModelUI();
   updateRequestUiState();
   closeSidebarDrawer();
-  void publishDeepSeekDraft(newChat, userId, event);
+  if (!temporary) void publishDeepSeekDraft(newChat, userId, event);
 }
 
 
@@ -3074,7 +3099,7 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
   if (c.provider !== "sunland") {
   currentModel = c.model || "";
   }
-  if (session?.userId) {
+  if (session?.userId && !isTemporaryChat(id)) {
     persistCurrentConversationId(localStorage, session.userId, currentId);
     try { getHistoryVault(session.userId).update({currentId}); }
     catch (error) { logHistoryFailure("local-selection", error); }
@@ -3122,6 +3147,7 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
         addMessage(m.content, messageType, {
           reasoningContent: getAssistantReasoning(m),
           webActivity: m.webActivity,
+          memoryStatus: m.memoryStatus,
         });
         const bubble=chatInner.lastElementChild?.querySelector('.bubble'),owner=getCurrentUserId();
         if ((m.interrupted === true || m.cancelled === true) && messageType === 'ai' && bubble) {
@@ -3310,6 +3336,15 @@ function renderCompletedDeepSeekResponse(requestContext, content, reasoningConte
     renderSafeMarkdown(requestContext.bubble, content, { translate: uiText, activity: requestContext.searchSources });
   }
   if (requestContext.locationLabel) requestContext.bubble.prepend(requestContext.locationLabel);
+  if (requestContext.memoryLabel) requestContext.bubble.prepend(requestContext.memoryLabel);
+}
+
+function memoryStatusLink(status) {
+  const link = document.createElement('a');
+  link.href = 'ai_settings.html#memory';
+  link.className = 'data-action-btn';
+  link.textContent = uiText(status === 'removed' ? '已移除相关记忆' : '已更新记忆');
+  return link;
 }
 
 function addMessage(text, type, options = {}) {
@@ -3351,6 +3386,7 @@ function addMessage(text, type, options = {}) {
       if (reasoningContent) completeReasoningDisclosure(bubble, reasoningContent);
       const contentTarget = reasoningContent ? ensureAssistantContent(bubble) : bubble;
       renderSafeMarkdown(contentTarget, text, { activity: options.webActivity, translate: uiText });
+      if (['updated','removed'].includes(options.memoryStatus)) bubble.prepend(memoryStatusLink(options.memoryStatus));
     }
   } else {
     if (options.imageSrc && SAFE_INLINE_IMAGE_PATTERN.test(options.imageSrc)) {
@@ -3512,6 +3548,7 @@ function appendRequestMessage(requestContext, message) {
 }
 
 function scheduleRequestTitle(requestContext, aiText) {
+  if (isTemporaryChat(requestContext.conversationId)) return;
   const generation = sessionGeneration;
   const conversation = requestCoordinator.target(requestContext);
   const conversationalHistory = requestContext.history.filter(
@@ -3662,6 +3699,7 @@ function addCanonicalRegenerateButton(conversation) {
 }
 
 function addRegenerateButton(requestContext, fullText) {
+  if (isTemporaryChat(requestContext.conversationId)) return;
   const bubble = requestContext.bubble;
   if (
     !fullText ||
@@ -3866,6 +3904,7 @@ async function runDeepSeekRequest(requestContext) {
         : requestContext.bubble;
       renderSafeMarkdown(contentTarget, fullText, { streaming: true, translate: uiText, activity: requestContext.searchSources });
       if (requestContext.locationLabel) requestContext.bubble.prepend(requestContext.locationLabel);
+      if (requestContext.memoryLabel) requestContext.bubble.prepend(requestContext.memoryLabel);
       if (follow) chat.scrollTop = chat.scrollHeight;
     };
     if (!locationCapable) updateWebSearchStatus(requestContext, "searching");
@@ -3911,6 +3950,9 @@ async function runDeepSeekRequest(requestContext) {
         messages: requestMessages,
         deep: requestContext.deep,
         request_id: quotaRequestId,
+        supports_memory_events: true,
+        ...(isTemporaryChat(requestContext.conversationId) ? {temporary_chat:true, web_conversation_id:requestContext.conversationId} : {}),
+        ...(requestContext.regenerationId ? {no_memory:true} : {}),
         web_search: Boolean(requestContext.webSearch),
         ...(locationCapable ? {stream:true, client_location_v1:true, auto_web_search_v1:true,
           web_conversation_id:String(requestContext.conversationId)} : {}),
@@ -4004,6 +4046,14 @@ async function runDeepSeekRequest(requestContext) {
           }
           if (!requestCoordinator.canWrite(requestContext)) continue;
           if (parsed.type === 'stream_interrupted') throw new Error('STREAM_INTERRUPTED');
+          if (parsed.type === 'memory_updated') {
+            if (!requestContext.memoryLabel && ['updated','removed'].includes(parsed.status)) {
+              requestContext.memoryStatus = parsed.status;
+              requestContext.memoryLabel = memoryStatusLink(parsed.status);
+              if (isRequestVisible(requestContext)) requestContext.bubble.prepend(requestContext.memoryLabel);
+            }
+            continue;
+          }
           if (locationCapable && parsed.requestId === quotaRequestId && parsed.conversationId === String(requestContext.conversationId)) {
             if (parsed.type === 'client_location_request' && !locationCallId && typeof parsed.callId === 'string' && /^[a-f0-9-]{36}$/.test(parsed.callId)) {
               locationCallId = parsed.callId;
@@ -4170,6 +4220,7 @@ async function runDeepSeekRequest(requestContext) {
       }
       const reply = createAssistantHistoryMessage(fullText, reasoning);
       if (requestContext.searchSources?.length) reply.webActivity = requestContext.searchSources;
+      if (requestContext.memoryStatus) reply.memoryStatus = requestContext.memoryStatus;
       if (requestContext.regenerationId) {
         if (!completed || !fullText.trim()) throw new Error("重新生成未完整完成");
         const target = requestCoordinator.target(requestContext);
@@ -4339,7 +4390,7 @@ async function send() {
     saveConversations();
   }
 
-  const useServerTurn = !isSunlandConversation &&
+  const useServerTurn = !isSunlandConversation && !isTemporaryChat(sendingConversation.id) &&
     (sendingConversation.authority || (!furrySearchRequired && !furryContextFollowUp));
   if (useServerTurn && !sendingConversation.authority && hasConversationStarted(sendingConversation)) {
     const originalId = sendingConversation.id;
@@ -4574,6 +4625,7 @@ window.addEventListener("pagehide", () => {
   void sunlandDiagnosticsRuntime.flush();
 }, { once: true });
 document.getElementById("newChatBtn").onclick = createNewChat;
+document.getElementById('temporaryChatBtn')?.addEventListener('click', event => createNewChat(event, true));
 document.getElementById("quickNewChat")?.addEventListener("click", createNewChat);
 
 function updateWelcomeGreeting() {

@@ -27,6 +27,22 @@ const conversation = (...contents) => ({
   history: contents.map(content => ({ role: 'user', content })),
 });
 
+test('a temporary conversation stays in the tab and out of history sync and recovery', async () => {
+  const remote = server();
+  const active = runtime(remote);
+  const normal = conversation('普通消息');
+  const temporary = { ...conversation('临时私密消息'), id: 'tmp-memory-test' };
+  active.context.conversations = [temporary, normal];
+  active.context.currentId = temporary.id;
+  active.context.persistConversationStateLocally('user');
+  await active.context.syncFromCloud();
+  assert.deepEqual(remote.rows.map(row => row.id), [normal.id]);
+  assert.equal(active.context.currentId, temporary.id);
+  assert.equal(active.context.conversations.some(row => row.id === temporary.id), true);
+  const restarted = runtime(remote, active.local, active.tab);
+  assert.equal(restarted.context.conversations.some(row => row.id === temporary.id), false);
+});
+
 function server() {
   return {
     rows: [], deleted: [], cursor: 0, operations: [], errors: [], receipts: new Set(), databaseTokens: [],

@@ -140,7 +140,7 @@ function hardenLinks(root) {
  * 所有 AI Markdown（实时流、完整回复与历史恢复）都必须经过此入口。
  * 依赖缺失时安全失败为纯文本，绝不回退到未经清洗的 innerHTML。
  */
-export function renderSafeMarkdown(target, markdown, {activity, streaming = false, translate = value => value} = {}) {
+export function renderSafeMarkdown(target, markdown, {activity, streaming = false, translate = value => value, allowImages = true} = {}) {
   if (!target) return { animated: false, sanitized: false };
 
   const source = String(markdown ?? "");
@@ -166,7 +166,7 @@ export function renderSafeMarkdown(target, markdown, {activity, streaming = fals
       return reference ? renderLink({...token, href: reference.url}) : renderer.parser.parseInline(token.tokens);
     };
     renderer.image = ({href, text}) => {
-      const url = externalImageUrl(href);
+      const url = allowImages ? externalImageUrl(href) : '';
       const alt = escapeHtml(text);
       return url ? `<img data-markdown-image="${escapeHtml(url)}" alt="${alt}">` : alt;
     };
