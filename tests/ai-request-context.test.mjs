@@ -471,6 +471,7 @@ test('auxiliary API ID and payload survive actual authenticated 401 retry', asyn
   const response=await api({messages:[{role:'user',content:'title'}]});
   assert.equal(response.status,200);assert.equal(generated,1);assert.equal(sent.length,2);
   assert.equal(sent[0].body,sent[1].body);assert.equal(JSON.parse(sent[1].body).request_id,'auxiliary-401-id');
+  assert.equal(JSON.parse(sent[1].body).supports_markdown,true);
   assert.equal(sent[0].headers.authorization,'Bearer old-token');
   assert.equal(sent[1].headers.authorization,'Bearer new-token');
 });
