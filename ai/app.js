@@ -863,6 +863,7 @@ import {
   showChatErrorNotice,
 } from './chat-error-notice.js?v=20260829-1';
 import { appendFurryEventMessage } from './furry-event-cards.js?v=20261124-frost-motion-2';
+import { locationSupported, locateDevice } from './device-location.js';
 import {
   buildFurryEventModelHistory,
   createFurryEventCardMessage,
@@ -3059,6 +3060,7 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
   if (!preserveSidebar) closeSidebarDrawer();
   const c = conversations.find(x => x.id === id);
   if (!c) return false;
+  if (currentId !== id) requestCoordinator.activeForConversation(currentId)?.cancelLocation?.();
 
   let finishChatRender;
   currentChatRender = new Promise(resolve => {
@@ -3303,10 +3305,11 @@ function renderCompletedDeepSeekResponse(requestContext, content, reasoningConte
   if (!isRequestVisible(requestContext) || !requestContext.bubble) return;
   if (requestContext.deep) {
     completeReasoningDisclosure(requestContext.bubble, reasoningContent);
-    renderSafeMarkdown(ensureAssistantContent(requestContext.bubble), content, { translate: uiText });
-    return;
+    renderSafeMarkdown(ensureAssistantContent(requestContext.bubble), content, { translate: uiText, activity: requestContext.searchSources });
+  } else {
+    renderSafeMarkdown(requestContext.bubble, content, { translate: uiText, activity: requestContext.searchSources });
   }
-  renderSafeMarkdown(requestContext.bubble, content, { translate: uiText });
+  if (requestContext.locationLabel) requestContext.bubble.prepend(requestContext.locationLabel);
 }
 
 function addMessage(text, type, options = {}) {
@@ -3786,7 +3789,7 @@ async function sendSunlandMessage(requestContext) {
 
 // Search UI stays inside the existing pending bubble and never enters history.
 function updateWebSearchStatus(requestContext, status) {
-  if (!requestContext.webSearch) return;
+  if (!requestContext.webSearch && !requestContext.searchSources) return;
   if (status === "search_complete" || status === "search_failed") {
     requestContext.webSearchConfirmed = true;
   }
@@ -3818,6 +3821,8 @@ async function runDeepSeekRequest(requestContext) {
   let attempt = 0;
   const serverTurn = requestContext.turn;
   const quotaRequestId = serverTurn?.requestId || requestContext.regenerationId || newHistoryOperationId();
+  const locationCapable = locationSupported() && /^[\w-]{1,128}$/.test(String(requestContext.conversationId ?? ''));
+  const signal = requestContext.controller.signal;
 
   while (attempt < (window._isMobile ? 2 : 1)) {
     attempt += 1;
@@ -3826,6 +3831,22 @@ async function runDeepSeekRequest(requestContext) {
     requestContext.partialContent = "";
     requestContext.reasoningContent = "";
     let softTimeoutShown = false;
+    let locationCallId;
+    let finishLocation;
+    let locationRunning = false;
+    requestContext.searchSources = locationCapable ? [] : null;
+    function locationStatus(status) {
+      if (!isRequestVisible(requestContext)) return;
+      const label = requestContext.locationLabel ?? document.createElement('div');
+      requestContext.locationLabel = label;
+      label.setAttribute('role', 'status');
+      label.style.fontSize = '0.875em';
+      label.textContent = `⌖ ${uiText({permission:'正在请求位置权限…', locating:'正在获取当前位置…',
+        used:'已使用当前位置', unavailable:'未获取当前位置'}[status])}`;
+      if (status === 'permission') label.append(document.createElement('br'),
+        uiText('霜蓝 AI 仅在相关问题需要时使用位置，以提供当地天气、附近兽聚及周边信息，不会持续追踪。'));
+      requestContext.bubble.prepend(label);
+    }
     let eventBuffer = "", completed = false;
     let answerFrame = 0;
     const requestAnswerFrame = callback => typeof window.requestAnimationFrame === "function"
@@ -3843,12 +3864,13 @@ async function runDeepSeekRequest(requestContext) {
       const contentTarget = requestContext.deep
         ? ensureAssistantContent(requestContext.bubble)
         : requestContext.bubble;
-      renderSafeMarkdown(contentTarget, fullText, { streaming: true, translate: uiText });
+      renderSafeMarkdown(contentTarget, fullText, { streaming: true, translate: uiText, activity: requestContext.searchSources });
+      if (requestContext.locationLabel) requestContext.bubble.prepend(requestContext.locationLabel);
       if (follow) chat.scrollTop = chat.scrollHeight;
     };
-    updateWebSearchStatus(requestContext, "searching");
+    if (!locationCapable) updateWebSearchStatus(requestContext, "searching");
     const timeoutId = setTimeout(() => {
-      if (!softTimeoutShown && !fullText) {
+      if (!softTimeoutShown && !fullText && !locationRunning) {
         updateWebSearchStatus(requestContext, "answering");
         if (isRequestVisible(requestContext) && !requestContext.deep) {
           requestContext.bubble.textContent = uiText("响应较慢，请稍等…");
@@ -3856,9 +3878,9 @@ async function runDeepSeekRequest(requestContext) {
         softTimeoutShown = true;
       }
     }, 15000);
-    const hardTimeoutId = window._isMobile && !requestContext.nativeFurry ? null : setTimeout(() => {
+    const hardTimeoutId = window._isMobile && !requestContext.nativeFurry && !locationCapable ? null : setTimeout(() => {
       stopRequest(requestContext, "timeout");
-    }, requestContext.nativeFurry ? 135000 : 40000);
+    }, requestContext.nativeFurry || locationCapable ? 140000 : 40000);
     let eventView;
     let consentPanel;
     let eventSummary;
@@ -3890,6 +3912,8 @@ async function runDeepSeekRequest(requestContext) {
         deep: requestContext.deep,
         request_id: quotaRequestId,
         web_search: Boolean(requestContext.webSearch),
+        ...(locationCapable ? {stream:true, client_location_v1:true, auto_web_search_v1:true,
+          web_conversation_id:String(requestContext.conversationId)} : {}),
         ...(requestContext.nativeFurry ? {furry_events_v1: true} : {}),
         ...(requestContext.nativeFurry && requestContext.conversationId ? {
           furry_conversation_id: String(requestContext.conversationId),
@@ -3980,6 +4004,55 @@ async function runDeepSeekRequest(requestContext) {
           }
           if (!requestCoordinator.canWrite(requestContext)) continue;
           if (parsed.type === 'stream_interrupted') throw new Error('STREAM_INTERRUPTED');
+          if (locationCapable && parsed.requestId === quotaRequestId && parsed.conversationId === String(requestContext.conversationId)) {
+            if (parsed.type === 'client_location_request' && !locationCallId && typeof parsed.callId === 'string' && /^[a-f0-9-]{36}$/.test(parsed.callId)) {
+              locationCallId = parsed.callId;
+              locationRunning = true;
+              const localAbort = new AbortController();
+              requestContext.cancelLocation = () => localAbort.abort();
+              const locationSignal = localAbort.signal;
+              let cancellationStatus = 'cancelled';
+              const abortLocation = () => localAbort.abort();
+              const locationTimeout = setTimeout(() => {
+                cancellationStatus = 'timeout';
+                abortLocation();
+              }, 49000);
+              signal.addEventListener('abort', abortLocation, {once:true});
+              const checkVisibility = () => { if (document.hidden) localAbort.abort(); };
+              document.addEventListener('visibilitychange', checkVisibility);
+              finishLocation = () => {
+                abortLocation();
+                clearTimeout(locationTimeout);
+                signal.removeEventListener('abort', abortLocation);
+                document.removeEventListener('visibilitychange', checkVisibility);
+                delete requestContext.cancelLocation;
+              };
+              const current = () => isRequestVisible(requestContext);
+              const stopped = new Promise(resolve => locationSignal.addEventListener('abort', () => resolve({
+                status:cancellationStatus,
+              }), {once:true}));
+              void Promise.race([locateDevice(parsed.precision, {signal:locationSignal, current, onStatus:locationStatus}), stopped])
+                .then(result => {
+                  if (signal.aborted || !requestCoordinator.canWrite(requestContext)) return;
+                  return authenticatedFetch('https://api.sunland.dev/v1/client-tools/location', {
+                    method:'POST', headers:{'Content-Type':'application/json'}, signal,
+                    body:JSON.stringify({requestId:quotaRequestId, conversationId:String(requestContext.conversationId),
+                      callId:locationCallId, result:current() && !locationSignal.aborted ? result : {status:result.status === 'timeout' ? 'timeout' : 'cancelled'}}),
+                  }, false, {userId:requestContext.userId, token:getVerifiedToken(requestContext.identity), background:true});
+                }).catch(() => {}).finally(finishLocation);
+              continue;
+            }
+            if (parsed.type === 'client_location_result' && parsed.callId === locationCallId) {
+              locationRunning = false;
+              finishLocation?.();
+              locationStatus(parsed.status === 'success' ? 'used' : 'unavailable');
+              continue;
+            }
+            if (parsed.type === 'search_result') requestContext.searchSources.push(parsed);
+            if (parsed.type === 'search_start') updateWebSearchStatus(requestContext, 'searching');
+            if (parsed.type === 'search_complete') updateWebSearchStatus(requestContext, 'search_complete');
+            if (parsed.type === 'search_error') updateWebSearchStatus(requestContext, 'search_failed');
+          }
           if (requestContext.nativeFurry && parsed.type === 'furry_location_request') {
             const challenge = parsed.challenge;
             if (!isRequestVisible(requestContext) || !eventView || !/^[a-f0-9-]{36}$/.test(challenge)) continue;
@@ -4049,11 +4122,11 @@ async function runDeepSeekRequest(requestContext) {
                 !fullText && !reasoning) updateWebSearchStatus(requestContext, parsed.status);
             continue;
           }
-          if (!serverTurn && !requestContext.nativeFurry && parsed.choices?.[0]?.finish_reason) completed = true;
+          if (!serverTurn && !requestContext.nativeFurry && !locationCapable && parsed.choices?.[0]?.finish_reason) completed = true;
           const delta = parsed.choices?.[0]?.delta || {};
 
           if (delta.content || delta.reasoning_content) {
-            if (requestContext.webSearch && !requestContext.webSearchConfirmed) {
+            if (!locationCapable && requestContext.webSearch && !requestContext.webSearchConfirmed) {
               updateWebSearchStatus(requestContext, "unconfirmed");
             }
             updateWebSearchStatus(requestContext, "answering");
@@ -4086,7 +4159,7 @@ async function runDeepSeekRequest(requestContext) {
       }
 
       if (!requestCoordinator.canWrite(requestContext)) return;
-      if ((serverTurn || requestContext.nativeFurry) && !completed) throw new Error('STREAM_INTERRUPTED');
+      if ((serverTurn || requestContext.nativeFurry || locationCapable) && !completed) throw new Error('STREAM_INTERRUPTED');
       const follow = isNearBottom();
       fullText = eventSummary ?? fullText;
       if (serverTurn) {
@@ -4095,16 +4168,14 @@ async function runDeepSeekRequest(requestContext) {
         void scheduleManagedTitle(requestContext, fullText);
         return;
       }
+      const reply = createAssistantHistoryMessage(fullText, reasoning);
+      if (requestContext.searchSources?.length) reply.webActivity = requestContext.searchSources;
       if (requestContext.regenerationId) {
         if (!completed || !fullText.trim()) throw new Error("重新生成未完整完成");
         const target = requestCoordinator.target(requestContext);
-        const next = getHistorySync(requestContext.userId).completeRegeneration(
-          target, createAssistantHistoryMessage(fullText,reasoning));
+        const next = getHistorySync(requestContext.userId).completeRegeneration(target, reply);
         target.history = next.history; saveConversations();
-      } else if (!appendRequestMessage(
-        requestContext,
-        createAssistantHistoryMessage(fullText, reasoning),
-      )) return;
+      } else if (!appendRequestMessage(requestContext, reply)) return;
       renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
       if (follow && isRequestVisible(requestContext)) chat.scrollTop = chat.scrollHeight;
       scheduleRequestTitle(requestContext, fullText);
@@ -4155,6 +4226,7 @@ async function runDeepSeekRequest(requestContext) {
       }
       return;
     } finally {
+      finishLocation?.();
       cancelAnswerFrame(answerFrame);
       clearTimeout(timeoutId);
       clearTimeout(hardTimeoutId);

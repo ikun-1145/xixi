@@ -23,9 +23,10 @@ function buttonHarness() {
   return { ...create(dom.window.document, dom.window, x => x, capability), capability, dom };
 }
 
-function requestHarness({ enabled = true, response, visible = true, cancel = false, deep = false, turn, mobile = false } = {}) {
+function requestHarness({ enabled = true, response, visible = true, cancel = false, deep = false, turn, mobile = false, position } = {}) {
   const dom = new JSDOM('<div id="bubble"></div>');
   const requests = [], messages = [], statuses = [], notices = [], errors = [], usage = [], labels = [], timers = [], drafts = [];
+  const submissions = [];
   const context = {
     webSearch: enabled, model: 'deepseek-v4-flash', deep,
     sessionGeneration: 0, userId: 'user-a', conversationId: 7, history: [{ role: 'user', content: '原始问题' }],
@@ -37,6 +38,9 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
   const noop = () => {};
   const deps = {
     sessionGeneration: 0, window: { _isMobile: mobile }, document: dom.window.document,
+    locationSupported: () => Boolean(position),
+    locateDevice: async (_precision, {onStatus}) => { onStatus('locating'); return position; },
+    authenticatedFetch: async (_, init) => { submissions.push(JSON.parse(init.body)); },
     uiText: x => x, isRequestVisible: () => visible, showToast: x => notices.push(x),
     newHistoryOperationId: () => 'request-7', setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: noop,
     stopRequest: noop, localStorage: { getItem: () => 'mock-token' },
@@ -72,7 +76,7 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
   if (cancel) context.controller.abort();
   return {
     run: () => run(context), setVisible: value => { visible = value; },
-    context, requests, messages, statuses, notices, errors, usage, labels, timers, drafts, dom,
+    context, requests, messages, statuses, notices, errors, usage, labels, timers, drafts, submissions, dom,
   };
 }
 
@@ -88,6 +92,34 @@ function streamResponse(events, split = false) {
 }
 const answer = { choices: [{ delta: { content: '正常回复' } }] };
 const searchStatus = status => ({ type: 'web_search_status', status });
+
+test('device location posts only the matching one-time request and stays outside saved messages', async () => {
+  const call = {type:'client_location_request', requestId:'request-7', conversationId:'7',
+    callId:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', precision:'city'};
+  const position = {status:'success', city:'上海市'};
+  const encoder = new TextEncoder();
+  let streamController;
+  const response = new Response(new ReadableStream({start(controller) {
+    streamController = controller;
+    for (const frame of [{...call, conversationId:'other'}, call, call]) {
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+    }
+  }}), {headers:{'content-type':'text/event-stream'}});
+  const h = requestHarness({response, position, enabled:false});
+  const running = h.run();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests[0][0].client_location_v1, true);
+  assert.equal(h.requests[0][0].auto_web_search_v1, true);
+  assert.deepEqual(h.submissions, [{requestId:call.requestId, conversationId:call.conversationId, callId:call.callId, result:position}]);
+  for (const frame of [{...call, type:'client_location_result', status:'success'}, answer]) {
+    streamController.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+  }
+  streamController.enqueue(encoder.encode('data: [DONE]\n\n'));
+  streamController.close();
+  await running;
+  assert.equal(h.messages.length, 1);
+  assert.equal(h.messages[0].content, '正常回复');
+});
 
 test('search toggle starts off, toggles via native button, survives conversation changes and resets on fresh initialization', () => {
   const first = buttonHarness();
