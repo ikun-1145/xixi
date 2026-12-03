@@ -1,5 +1,5 @@
 import { renderSafeMarkdown } from './safe-markdown.js';
-import { getVerifiedToken, IdentityAuthority } from './verified-identity.js';
+import { getVerifiedToken, getVerifiedUserId, IdentityAuthority } from './verified-identity.js';
 
 const panel = document.getElementById('memory');
 const enabled = document.getElementById('memory-enabled');
@@ -14,45 +14,56 @@ const actions = document.getElementById('memory-actions');
 const auth = new IdentityAuthority();
 let saved;
 let baseline;
-let busy = false;
+let pending;
 let importRevision;
-let authEpoch = 0;
+let verifiedCredential;
+let owner;
+
+const ownsMemory = () => Boolean(owner && verifiedCredential === localStorage.getItem('token'));
 
 function render() {
-  const editing = baseline != null;
-  const conflict = editing && saved?.revision !== baseline;
+  const memory = ownsMemory() ? saved : undefined;
+  const editing = Boolean(memory && baseline != null);
+  const conflict = editing && memory.revision !== baseline;
   editor.hidden = !editing;
-  enabled.checked = saved?.enabled === true;
-  enabled.disabled = busy || !saved || editing;
+  enabled.checked = memory?.enabled === true;
+  enabled.disabled = Boolean(pending || !memory || editing);
   for (const button of actions.querySelectorAll('[data-memory]')) {
     const action = button.dataset.memory;
     button.hidden = action === 'rebase' ? !conflict : ['save','cancel'].includes(action) ? !editing :
       action !== 'read' && editing;
-    button.disabled = busy || (action !== 'read' && !saved) ||
-      (action === 'save' && conflict) || (['copy','download'].includes(action) && !saved?.content);
+    button.disabled = Boolean(pending || (action !== 'read' && !memory) ||
+      (action === 'save' && conflict) || (['copy','download'].includes(action) && !memory?.content));
   }
   const lang = document.documentElement.lang;
   const bytes = new Intl.NumberFormat(lang, {style:'unit', unit:'byte'});
-  meta.textContent = saved ? `${saved.usedBytes} / ${bytes.format(saved.maxBytes)}${saved.updatedAt ?
-    ` · ${new Date(saved.updatedAt).toLocaleString(lang)}` : ''}` : '尚未读取云端记忆';
-  if (saved?.content) renderSafeMarkdown(summary, saved.content, {allowImages:false});
-  else summary.textContent = saved ? (window.SiteI18n?.translate('还没有记忆。') ?? '还没有记忆。') : '';
+  meta.textContent = memory ? `${memory.usedBytes} / ${bytes.format(memory.maxBytes)}${memory.updatedAt ?
+    ` · ${new Date(memory.updatedAt).toLocaleString(lang)}` : ''}` : '尚未读取云端记忆';
+  if (memory?.content) renderSafeMarkdown(summary, memory.content, {allowImages:false});
+  else summary.textContent = memory ? (window.SiteI18n?.translate('还没有记忆。') ?? '还没有记忆。') : '';
 }
 
 async function request(action, fields = {}) {
-  if (busy) return;
+  if (pending || (action !== 'read' && !ownsMemory())) return;
   const credential = localStorage.getItem('token');
-  const epoch = authEpoch;
-  const current = () => authEpoch === epoch && credential === localStorage.getItem('token');
+  const operation = Symbol();
+  const current = () => pending === operation && credential === localStorage.getItem('token');
   const signal = AbortSignal.timeout(12000);
-  busy = true;
+  pending = operation;
   status.textContent = action === 'read' ? '加载中…' : '正在保存…';
   render();
   try {
     const identity = await auth.resolve({token:credential, retainToken:true, signal, isCurrent:current});
     const token = identity.ok ? getVerifiedToken(identity.identity) : null;
+    const userId = identity.ok ? getVerifiedUserId(identity.identity) : null;
     if (!current()) return;
-    if (!token) throw new Error('auth');
+    if (!token || !userId) throw new Error('auth');
+    if (owner !== userId) {
+      clearMemory();
+      if (action !== 'read') return;
+      owner = userId;
+    }
+    verifiedCredential = credential;
     const response = await fetch('https://api.sunland.dev/v1/memory', {
       method:'POST', cache:'no-store',
       headers:{Authorization:`Bearer ${token}`, 'Content-Type':'application/json'},
@@ -72,8 +83,10 @@ async function request(action, fields = {}) {
   } catch {
     if (current()) status.textContent = '记忆服务暂时不可用。';
   } finally {
-    busy = false;
-    render();
+    if (pending === operation) {
+      pending = undefined;
+      render();
+    }
   }
 }
 
@@ -88,7 +101,7 @@ enabled.onchange = () => {
 actions.addEventListener('click', async event => {
   const action = event.target.closest('button')?.dataset.memory;
   if (action === 'read') return request('read');
-  if (busy || !saved) return;
+  if (pending || !saved || !ownsMemory()) return;
   if (action === 'edit') { draft.value = saved.content; baseline = saved.revision; }
   if (action === 'cancel') { baseline = undefined; draft.value = ''; }
   if (action === 'rebase') baseline = saved.revision;
@@ -130,7 +143,7 @@ importer.querySelector('input').onchange = async event => {
 importer.onclose = () => {
   const text = imported.value;
   imported.value = '';
-  if (!saved || !text.trim() || importer.returnValue === 'cancel') return;
+  if (!saved || !ownsMemory() || !text.trim() || importer.returnValue === 'cancel') return;
   if (new TextEncoder().encode(text).length > saved.maxBytes) { status.textContent = '超过记忆容量，请精简内容。'; return; }
   if (saved.revision !== importRevision) { status.textContent = '云端版本已变化，请刷新后比对。'; return; }
   if (importer.returnValue === 'replace' && !confirm('覆盖整份记忆总结？')) return;
@@ -139,13 +152,17 @@ importer.onclose = () => {
   render();
 };
 
-function clearPage() {
-  authEpoch++;
+function invalidateCredential() {
+  pending = verifiedCredential = undefined;
   auth.clear();
-  saved = baseline = undefined;
-  draft.value = imported.value = status.textContent = '';
+  status.textContent = '';
   if (importer.open) importer.close('cancel');
-  render();
+}
+
+function clearMemory() {
+  owner = undefined;
+  saved = baseline = undefined;
+  draft.value = imported.value = '';
 }
 
 panel.addEventListener('toggle', () => { if (panel.open) void request('read'); });
@@ -153,9 +170,18 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && panel.open) void request('read');
 });
 window.addEventListener('storage', event => {
-  if (event.key === 'token' || event.key === null) clearPage();
+  if (event.storageArea && event.storageArea !== localStorage) return;
+  if (event.key !== 'token' && event.key !== null) return;
+  invalidateCredential();
+  if (!localStorage.getItem('token')) clearMemory();
+  render();
+  if (panel.open && localStorage.getItem('token')) void request('read');
 });
-window.addEventListener('pagehide', clearPage);
+window.addEventListener('pagehide', () => {
+  invalidateCredential();
+  clearMemory();
+  render();
+});
 window.addEventListener('pageshow', event => { if (event.persisted && panel.open) void request('read'); });
 window.addEventListener('site-language-change', render);
 render();
