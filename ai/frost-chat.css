@@ -845,11 +845,13 @@ body.frost-chat :is(.furry-event-card, .furry-event-skeleton) {
   transition: transform var(--frost-float-motion) var(--frost-spring),
     box-shadow var(--frost-float-motion) var(--frost-ease), border-color var(--frost-state);
 }
-.frost-chat .furry-event-enter :is(.furry-event-card:nth-child(-n+3), .furry-event-empty) {
-  animation: frost-rise var(--frost-motion) var(--frost-ease) backwards;
+@keyframes furry-event-arrive {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
 }
-.frost-chat .furry-event-card:nth-child(2) { animation-delay: 35ms; }
-.frost-chat .furry-event-card:nth-child(3) { animation-delay: 70ms; }
+.frost-chat .furry-event-enter .furry-event-results {
+  animation: furry-event-arrive 280ms cubic-bezier(.215, .61, .355, 1) backwards;
+}
 @media (hover: hover) {
   .frost-chat .furry-event-card:hover {
     transform: translateY(-3px);
@@ -1000,6 +1002,7 @@ body.frost-chat .furry-event-skeleton {
   .frost-chat #app .top-wordmark { font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .frost-chat .furry-event-enter .furry-event-results { animation: none; }
   .frost-chat #app::before { transition: none; }
   .frost-chat :is(.welcome-intro, .welcome-emblem, .welcome-shortcuts, .welcome-enter) { animation: none; }
   .frost-chat .modal-content, .frost-chat .modal.closing .modal-content { animation: none !important; }
