@@ -28,6 +28,7 @@
 
   const COPY = {
     zh: {
+      timedPro: "限时 Pro", expires: "到期", remaining: "剩余",
       checkStatus: "检查到账状态",
       paidPending: "付款已确认，正在同步 Pro。",
       statusUnavailable: "暂时无法检查到账，请稍后重试。",
@@ -46,6 +47,7 @@
       loginRequired: "请先登录后再开通 Pro。",
     },
     "zh-Hant": {
+      timedPro: "限時 Pro", expires: "到期", remaining: "剩餘",
       checkStatus: "檢查到帳狀態",
       paidPending: "付款已確認，正在同步 Pro。",
       statusUnavailable: "暫時無法檢查到帳，請稍後重試。",
@@ -64,6 +66,7 @@
       loginRequired: "請先登入後再開通 Pro。",
     },
     en: {
+      timedPro: "Timed Pro", expires: "Expires", remaining: "Remaining",
       checkStatus: "Check payment status",
       paidPending: "Payment confirmed. Synchronizing Pro.",
       statusUnavailable: "Payment status is unavailable. Please try again later.",
@@ -82,6 +85,7 @@
       loginRequired: "Please sign in before upgrading to Pro.",
     },
     ja: {
+      timedPro: "期間限定 Pro", expires: "有効期限", remaining: "残り",
       checkStatus: "支払い状況を確認",
       paidPending: "支払いを確認しました。Pro を同期中です。",
       statusUnavailable: "支払い状況を確認できません。後でもう一度お試しください。",
@@ -100,6 +104,7 @@
       loginRequired: "Pro にアップグレードする前にログインしてください。",
     },
     ko: {
+      timedPro: "기간 한정 Pro", expires: "만료", remaining: "남은 시간",
       checkStatus: "결제 상태 확인",
       paidPending: "결제가 확인되었습니다. Pro를 동기화 중입니다.",
       statusUnavailable: "결제 상태를 확인할 수 없습니다. 나중에 다시 시도하세요.",
@@ -118,6 +123,7 @@
       loginRequired: "Pro로 업그레이드하기 전에 로그인하세요.",
     },
     es: {
+      timedPro: "Pro temporal", expires: "Vence", remaining: "Tiempo restante",
       checkStatus: "Comprobar el pago",
       paidPending: "Pago confirmado. Sincronizando Pro.",
       statusUnavailable: "No se puede comprobar el pago. Inténtalo más tarde.",
@@ -370,7 +376,9 @@
 
   // Membership is memory-only and scoped to the verified identity and credential epoch.
   let membership = { userId: null, state: "UNKNOWN", identityVersion: 0,
-    requestGeneration: 0, lastConfirmedAt: null, stale: false, paymentSync: null };
+    requestGeneration: 0, lastConfirmedAt: null, stale: false, paymentSync: null,
+    permanent: false, proExpiresAt: null, timedDeadline: null };
+  let expiryTimer;
   let credential = null;
   let reconciliation = null;
   let reconcileNotBefore = 0;
@@ -388,10 +396,14 @@
     stopActivationMonitoring();
     reconciliation = null;
     credential = token;
-    membership = { userId, state: sameUser ? membership.state : "UNKNOWN",
+    const previous = membership;
+    membership = { userId, state: sameUser ? previous.state : "UNKNOWN",
       identityVersion: membership.identityVersion + 1, requestGeneration: membership.requestGeneration + 1,
       lastConfirmedAt: sameUser ? membership.lastConfirmedAt : null,
-      stale: Boolean(sameUser), paymentSync: null };
+      stale: Boolean(sameUser), paymentSync: null, permanent: sameUser && previous.permanent,
+      proExpiresAt: sameUser ? previous.proExpiresAt : null,
+      timedDeadline: sameUser ? previous.timedDeadline : null };
+    scheduleExpiry();
     publish();
     return getState();
   }
@@ -407,10 +419,46 @@
   }
   function applyMembership(pro, request) {
     if (typeof pro !== "boolean" || !request?.userId || !isCurrent(request)) return false;
-    membership.state = pro ? "PRO" : "FREE";
+    membership.permanent = pro;
+    if (pro) {
+      membership.proExpiresAt = null;
+      membership.timedDeadline = null;
+    }
+    return confirmMembership();
+  }
+  function applyUsage(usage, request) {
+    if (!request?.userId || !isCurrent(request) || typeof usage.isPro !== "boolean") return false;
+    if (usage.membershipType !== "timed") {
+      membership.proExpiresAt = null;
+      membership.timedDeadline = null;
+      return applyMembership(usage.isPro, request);
+    }
+    const remaining = Date.parse(usage.proExpiresAt) - Date.parse(usage.serverTime);
+    if (usage.isPro !== true || !(remaining > 0)) throw new Error("invalid-membership");
+    membership.permanent = false;
+    membership.proExpiresAt = usage.proExpiresAt;
+    membership.timedDeadline = Date.now() + remaining;
+    return confirmMembership();
+  }
+  function scheduleExpiry() {
+    global.clearTimeout?.(expiryTimer);
+    if (!membership.timedDeadline) return;
+    expiryTimer = global.setTimeout?.(() => {
+      if (Date.now() < membership.timedDeadline) { scheduleExpiry(); return; }
+      membership.proExpiresAt = null;
+      membership.timedDeadline = null;
+      membership.state = membership.permanent ? "PRO" : "FREE";
+      membership.stale = true;
+      publish();
+      global.dispatchEvent?.(new Event("sunland-pro-expired"));
+    }, Math.min(2147483647, Math.max(0, membership.timedDeadline - Date.now())));
+  }
+  function confirmMembership() {
+    membership.state = membership.permanent || membership.timedDeadline > Date.now() ? "PRO" : "FREE";
     membership.lastConfirmedAt = Date.now();
     membership.stale = false;
-    if (pro && activeMonitoring) {
+    scheduleExpiry();
+    if (membership.permanent && activeMonitoring) {
       global.clearTimeout?.(activeMonitoring.supportTimer);
       activeMonitoring.supportTimer = null;
     }
@@ -424,7 +472,7 @@
     return true;
   }
   function requireProFree() {
-    return applyMembership(false, captureRequest());
+    return applyUsage({ isPro: false }, captureRequest());
   }
   async function refreshMembership(supabase) {
     const request = captureRequest();
@@ -555,7 +603,7 @@
         if (global.fetch) await reconcile();
         else await refreshMembership(supabase);
         if (!current()) return;
-        if (membership.state === "PRO" && !membership.stale && !state.notified) {
+        if (membership.permanent && !membership.stale && !state.notified) {
           state.notified = true;
           clearPending(userId);
           if (pending) onActivated?.({ userId, snapshot: getState() });
@@ -568,7 +616,7 @@
     if (pending && typeof onTimeout === "function") {
       state.supportTimer = global.setTimeout?.(() => {
         state.supportTimer = null;
-        if (!current() || state.timeoutNotified || membership.state === "PRO") return;
+        if (!current() || state.timeoutNotified || membership.permanent) return;
         state.timeoutNotified = true;
         onTimeout({ userId, supportUrl: SUPPORT_URL });
       }, Math.max(0, SUPPORT_WINDOW_MS - (Date.now() - pending.startedAt)));
@@ -587,7 +635,7 @@
   });
 
   global.SunlandProPayment = {
-    setIdentity, getState, subscribe, captureRequest, isCurrent, applyMembership,
+    setIdentity, getState, subscribe, captureRequest, isCurrent, applyMembership, applyUsage,
     markUnavailable, requireProFree, refreshMembership, reconcile,
     PLAN_ID,
     SUPPORT_URL,

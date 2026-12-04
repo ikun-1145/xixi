@@ -1,17 +1,32 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { normalizeAnnouncements } from "../ai/announcement-client.js";
 
 const html = fs.readFileSync(new URL("../announcements.html", import.meta.url), "utf8");
 const source = fs.readFileSync(new URL("../ai/announcements.js", import.meta.url), "utf8");
+const client = fs.readFileSync(new URL("../ai/announcement-client.js", import.meta.url), "utf8");
 
 test("announcements page uses the public API and renders service text as textContent", () => {
   assert.match(html, /type="module" src="ai\/announcements\.js"/u);
-  assert.match(source, /https:\/\/api\.sunland\.dev\/v1\/announcements/u);
+  assert.match(client, /https:\/\/api\.sunland\.dev\/v1\/announcements/u);
   assert.match(source, /title\.textContent = item\.title/u);
   assert.match(source, /content\.textContent = item\.content/u);
   assert.doesNotMatch(source, /innerHTML/u);
-  assert.doesNotMatch(source, /authorization|SunlandDatabaseToken/u);
+  assert.match(client, /personal \? INBOX_URL : PUBLIC_URL, credential/u);
+  assert.match(client, /request\(PUBLIC_URL\)/u);
+  assert.match(client, /filter: "user_id=eq\." \+ credential.userId/u);
+});
+
+test("announcement responses default historical rows to dot, version one, and neutral priority", () => {
+  const legacy = { id: "legacy", title: "Title", content: "Body" };
+  const inbox = normalizeAnnouncements({ items: [legacy, { ...legacy, id: "confirm", version: 2, mode: "confirm", priority: 8 }], unreadCount: 102 }, true);
+  assert.deepEqual(inbox.items.map(({ version, mode, priority }) => [version, mode, priority]), [
+    [1, "dot", 0],
+    [2, "confirm", 8],
+  ]);
+  assert.equal(inbox.unreadCount, 102);
+  assert.equal(normalizeAnnouncements({ items: [legacy], unreadCount: 9 }, false).unreadCount, 0);
 });
 
 test("AI maintenance gate reads only existing global config and keeps settings plus announcements reachable", () => {

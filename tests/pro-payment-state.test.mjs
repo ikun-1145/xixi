@@ -7,7 +7,7 @@ function load() {
   const storage = new Map([['token', 'credential-A']]);
   const window = { localStorage: { getItem: k => storage.get(k) || null }, setTimeout, clearTimeout,
     addEventListener() {}, removeEventListener() {} };
-  vm.runInNewContext(source, { window, Date, URL, AbortSignal, atob });
+  vm.runInNewContext(source, { window, Date, URL, AbortSignal, atob, Event });
   return { api: window.SunlandProPayment, window, storage };
 }
 test('temporary membership errors retain confirmed Pro and never manufacture Free', async () => {
@@ -17,6 +17,27 @@ test('temporary membership errors retain confirmed Pro and never manufacture Fre
   await api.refreshMembership({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: new Error('offline') }) }) }) }) });
   assert.equal(api.getState().state, 'PRO'); assert.equal(api.getState().stale, true);
   api.applyMembership(false, api.captureRequest()); assert.equal(api.getState().state, 'FREE');
+});
+test('timed Pro survives permanent payment reconciliation and refreshes on expiry', async () => {
+  const { api, window } = load();
+  let expire;
+  let event;
+  window.setTimeout = callback => { expire = callback; };
+  window.dispatchEvent = value => { event = value.type; };
+  api.setIdentity('A', 'credential-A');
+  api.applyUsage({ isPro: true, membershipType: 'timed',
+    proExpiresAt: '2030-01-01T00:00:01Z', serverTime: '2030-01-01T00:00:00Z' }, api.captureRequest());
+  window.fetch = async () => ({ ok: true, json: async () => ({ user_id: 'A', membership: { state: 'confirmed', pro: false } }) });
+  await api.reconcile();
+  assert.equal(api.getState().state, 'PRO');
+  assert.equal(api.getState().permanent, false);
+  const now = Date.now;
+  try {
+    Date.now = () => api.getState().timedDeadline + 1;
+    expire();
+  } finally { Date.now = now; }
+  assert.equal(api.getState().state, 'FREE');
+  assert.equal(event, 'sunland-pro-expired');
 });
 test('A to B to A and credential renewal reject old membership responses', () => {
   const { api, storage } = load(); api.setIdentity('A', 'credential-A');

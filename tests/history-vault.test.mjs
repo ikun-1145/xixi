@@ -78,6 +78,38 @@ test('quota failure preserves the last durable record and lets the caller detect
   assert.deepEqual(vault.snapshot.records, [record('old')]);
 });
 
+test('a full origin can durably save a turn draft and sync state without losing older branches', () => {
+  const olderKey = vaultPrefix('a') + 'older';
+  const otherKey = vaultPrefix('other') + 'other';
+  const older = { owner: 'a', branchId: 'older', revision: 12,
+    records: [record('历史回复 🌸'.repeat(500))], sync: { pending: { id: 'pending-operation' } },
+    turnDrafts: { previous: { text: '仍未发送' } } };
+  const other = JSON.stringify({ owner: 'other', branchId: 'other', revision: 1, records: [] });
+  const tab = storage({ [vaultPrefix('a') + 'tab']: olderKey });
+  const shared = storage({ [olderKey]: JSON.stringify(older), [otherKey]: other });
+  const setItem = shared.setItem;
+  const limit = JSON.stringify(older).length + other.length + 24;
+  shared.setItem = (key, value) => {
+    let size = String(value).length;
+    for (let index = 0; index < shared.length; index++) {
+      const entry = shared.key(index);
+      if (entry !== key) size += shared.getItem(entry).length;
+    }
+    if (size > limit) throw new DOMException('full', 'QuotaExceededError');
+    setItem(key, value);
+  };
+
+  const vault = new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab, uuid: () => 'active' });
+  const draft = { requestId: 'fixed-request', messageId: 'user-fixed-request', parentId: null, text: '你好' };
+  vault.update({ turnDrafts: { ...older.turnDrafts, same: draft } });
+  vault.update({ sync: { ...older.sync, cursor: 8 } });
+  const reopened = new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab, uuid: () => 'reopened' });
+  assert.deepEqual(reopened.read(olderKey), older);
+  assert.deepEqual(reopened.snapshot.turnDrafts.same, draft);
+  assert.deepEqual(reopened.snapshot.sync, { ...older.sync, cursor: 8 });
+  assert.equal(shared.getItem(otherKey), other);
+});
+
 test('malformed or foreign legacy data does not block an account or alter existing bytes', () => {
   const key = vaultPrefix('a') + 'foreign';
   const foreign = JSON.stringify({ owner: 'b', revision: 0, branchId: 'foreign', records: [] });

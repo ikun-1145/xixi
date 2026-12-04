@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
-<script defer src="p/js/site-i18n-extra.js?v=20261124-history-sync"></script>
-<script defer src="p/js/site-i18n.js?v=20261124-history-sync"></script>
+<script defer src="p/js/site-i18n-extra.js?v=20261203-markdown"></script>
+<script defer src="p/js/site-i18n.js?v=20261203-memory-ui"></script>
 
 <title>Sunland AI · Beta</title>
 <link rel="manifest" href="/manifest.json">
@@ -84,10 +84,10 @@
 <script src="p/vendor/marked-18.0.6.umd.js"></script>
 <script src="p/vendor/dompurify-3.4.12.min.js"></script>
 <script src="p/vendor/supabase-2.110.7.js"></script>
-<script src="ai/database-token-client.js?v=20261124-history-sync"></script>
-<script src="ai/pro-payment.js?v=20261002-waffo-prod"></script>
-<link rel="preload" href="https://cdn.jsdelivr.net/npm/highlight.js/styles/github.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
-<script async src="https://cdn.jsdelivr.net/npm/highlight.js/highlight.min.js"></script>
+<script src="ai/database-token-client.js?v=20261201-authoritative-history"></script>
+<script src="ai/pro-payment.js?v=20261201-pro-gift"></script>
+<link rel="preload" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" as="style" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous" onload="this.onload=null;this.rel='stylesheet'">
+<script async id="ai-highlight" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" integrity="sha384-RH2xi4eIQ/gjtbs9fUXM68sLSi99C7ZWBRX1vDrVv6GQXRibxXLbwO2NGZB74MbU" crossorigin="anonymous"></script>
 
 <link rel="stylesheet" href="ai/styles-1.css?v=20261019-web-search">
 <link rel="stylesheet" href="ai/styles-2.css?v=20261124-frost-motion-2">
@@ -186,7 +186,8 @@ html.night .app-loading-spinner {
 }
 </style>
 <link rel="stylesheet" href="ai/frost-tokens.css?v=5">
-<link rel="stylesheet" href="ai/frost-chat.css?v=8">
+<link rel="stylesheet" href="ai/frost-chat.css?v=12">
+<link rel="stylesheet" href="ai/announcement-reminders.css">
 
 <!-- CSP for GeeTest -->
 <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:;
@@ -254,15 +255,16 @@ child-src *;
 
   <!-- 右边 -->
   <div class="top-actions">
-    <div id="usageHint" class="ghost-btn" style="cursor:default;">--</div>
+    <button id="quickNewChat" type="button" aria-label="新对话" title="新对话"><span aria-hidden="true">＋</span></button>
+    <button id="temporaryChatBtn" type="button" aria-label="临时对话" aria-pressed="false" title="临时对话"><span class="ui-svg-icon icon-shield-check" aria-hidden="true"></span></button>
     <button class="ghost-btn" id="downloadBtn" onclick="location.href='download.html'">下载公测版</button>
-    <button class="pro-btn" id="proBtn">购买 Pro</button>
 
     <button type="button" class="avatar" id="avatarBtn" aria-label="账号" aria-controls="userMenu"></button>
 
     <div class="user-menu" id="userMenu">
       <div class="email" id="userEmail">未登录</div>
       <button type="button" id="settingsBtn">设置</button>
+      <button type="button" id="announcementsMenuBtn" onclick="location.href='announcements.html?from=chat'"><span>公告</span><span class="announcement-badge" data-announcement-badge data-site-i18n-ignore hidden></span></button>
       <button type="button" class="logout" id="logoutBtn">退出登录</button>
     </div>
   </div>
@@ -272,16 +274,43 @@ child-src *;
 </div>
 
 <div id="chat" class="chat-container">
+  <div id="temporaryChatNotice" hidden>
+    <span role="status">临时对话 · 不使用全局记忆，不同步聊天记录</span>
+    <button class="exit-temporary-chat" type="button">退出临时对话</button>
+  </div>
   <div id="welcome" class="welcome">
-    <div class="welcome-emblem" aria-hidden="true"><span class="frost-mark"></span></div>
-    <h1>想聊点什么？</h1>
-    <div class="welcome-shortcuts">
-      <a href="copilot.html"><span class="ui-svg-icon icon-shield-check" aria-hidden="true"></span>护福宝</a>
-      <a href="verify.html"><span class="ui-svg-icon icon-search" aria-hidden="true"></span>信息鉴真</a>
+    <div class="welcome-intro">
+      <span class="welcome-emblem frost-mark" aria-hidden="true"></span>
+      <h1 id="welcomeGreeting" data-site-i18n-ignore>你好</h1>
+      <p>今天想和霜蓝做点什么？</p>
+    </div>
+    <div class="welcome-intro temporary-welcome">
+      <span class="ui-svg-icon icon-shield-check" aria-hidden="true"></span>
+      <h1>临时对话</h1>
+      <p>不使用全局记忆，不同步聊天记录。</p>
+      <button class="exit-temporary-chat" type="button">退出临时对话</button>
+    </div>
+    <div class="welcome-shortcuts" aria-label="快捷功能">
+      <div class="welcome-track">
+        <button type="button" data-draft="请帮我查询近期兽聚。" data-quick-send><span class="ui-svg-icon icon-paw" aria-hidden="true"></span><span><strong>查询兽聚</strong><small>最近有哪些兽聚？</small></span></button>
+        <button type="button" data-draft="帮我完善 OC 设定"><span class="ui-svg-icon icon-pen" aria-hidden="true"></span><span><strong>创作灵感</strong><small>帮我完善 OC 设定</small></span></button>
+        <a href="copilot.html"><span class="ui-svg-icon icon-shield-check" aria-hidden="true"></span><span><strong>护福宝</strong><small>帮我组织回复</small></span></a>
+      </div>
+      <div class="welcome-track">
+        <button type="button" data-draft="今天来聊点什么"><span class="ui-svg-icon icon-message" aria-hidden="true"></span><span><strong>日常聊天</strong><small>今天来聊点什么</small></span></button>
+        <button type="button" data-more-tools><span class="ui-svg-icon icon-star" aria-hidden="true"></span><span><strong>更多功能</strong><small>探索写作与翻译</small></span></button>
+        <a href="verify.html"><span class="ui-svg-icon icon-search" aria-hidden="true"></span><span><strong>信息鉴真</strong><small>核实一条信息</small></span></a>
+      </div>
     </div>
   </div>
   <div id="chatInner" class="chat-inner"></div>
 </div>
+<dialog id="welcomeTools" aria-labelledby="welcomeToolsTitle">
+  <h2 id="welcomeToolsTitle">更多功能</h2>
+  <button type="button" data-draft="请帮我起草一段文字：">写点东西</button>
+  <button type="button" data-draft="请帮我翻译以下文字：">翻译</button>
+  <form method="dialog"><button>关闭</button></form>
+</dialog>
 
 <div class="input-area">
   <button id="scrollBottomBtn" type="button" tabindex="-1" aria-label="滚动到底部">↓</button>
@@ -643,6 +672,18 @@ child-src *;
     });
   }
 
+  window.aiHighlightReady = new Promise(resolve => {
+    if (window.hljs) return resolve(true);
+    const script = document.getElementById("ai-highlight");
+    script.addEventListener("load", () => resolve(Boolean(window.hljs)), { once: true });
+    script.addEventListener("error", () => resolve(false), { once: true });
+    window.addEventListener("load", () => resolve(Boolean(window.hljs)), { once: true });
+  });
+  window.aiHighlightDartReady = window.aiHighlightReady.then(loaded => loaded && loadOptionalScript(
+    "https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/dart.min.js",
+    "sha384-7uTDEXhVKbXA/HcXr3PjZh6Ig9OOAu/ZpWDXkdK3k9Ke+KOdipYda3eR+vfRQgq+",
+  ));
+
   async function loadOptionalMathRenderer() {
     const version = "0.18.4";
     const baseUrl = `https://cdn.jsdelivr.net/npm/katex@${version}/dist`;
@@ -684,7 +725,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=20261124-frost-glass-2";
+  appScript.src = "ai/app.js?v=20261203-memory-ui";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });

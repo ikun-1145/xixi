@@ -18,6 +18,7 @@ export function watchUsage(refresh, target = window) {
   };
   target.addEventListener("focus", run);
   target.addEventListener("pageshow", run);
+  target.addEventListener("sunland-pro-expired", run);
   target.document.addEventListener("visibilitychange", run);
   const interval = setInterval(run, 30000);
   scheduleMidnight();
@@ -26,6 +27,7 @@ export function watchUsage(refresh, target = window) {
     clearInterval(interval);
     target.removeEventListener("focus", run);
     target.removeEventListener("pageshow", run);
+    target.removeEventListener("sunland-pro-expired", run);
     target.document.removeEventListener("visibilitychange", run);
   };
 }
