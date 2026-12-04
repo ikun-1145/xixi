@@ -3979,7 +3979,8 @@ async function runDeepSeekRequest(requestContext) {
         ...(isTemporaryChat(requestContext.conversationId) ? {temporary_chat:true, web_conversation_id:requestContext.conversationId} : {}),
         ...(requestContext.regenerationId ? {no_memory:true} : {}),
         web_search: Boolean(requestContext.webSearch),
-        ...(locationCapable ? {stream:true, client_location_v1:true, auto_web_search_v1:true,
+        ...(locationCapable ? {stream:true, client_location_v1:true,
+          ...(requestContext.webSearch ? {auto_web_search_v1:true} : {}),
           web_conversation_id:String(requestContext.conversationId)} : {}),
         ...(requestContext.nativeFurry ? {furry_events_v1: true} : {}),
         ...(requestContext.nativeFurry && requestContext.conversationId ? {
