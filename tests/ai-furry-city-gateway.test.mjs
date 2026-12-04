@@ -18,12 +18,15 @@ const source = readFileSync(new URL('../ai/app.js', import.meta.url), 'utf8');
 const requestSource = source.slice(source.indexOf('async function runDeepSeekRequest('),
   source.indexOf('const lastRealSendByConversation'));
 const renderFurrySource = source.slice(source.indexOf('function renderRequestFurryCard('), source.indexOf('function memoryStatusLink('));
+const stopSource = source.slice(source.indexOf('function stopRequest('), source.indexOf('function handleSendButtonIntent('));
 
 test('stopping a DeepSeek reply saves partial text once and distinguishes cancellation', () => {
   const saved = [];
   const notices = [];
-  const stop = vm.runInNewContext(source.slice(source.indexOf('function stopRequest('),
-    source.indexOf('function handleSendButtonIntent(')) + '\nstopRequest', {
+  const {window} = new JSDOM('<div></div>');
+  const chatInner = window.document.body.firstElementChild;
+  const stop = vm.runInNewContext(`${renderFurrySource}\n${stopSource}\nstopRequest`, {
+    chatInner, appendFurryEventMessage, isNearBottom: () => false,
     requestCoordinator: {
       canWrite: context => context.active,
       abort: context => {
@@ -35,8 +38,7 @@ test('stopping a DeepSeek reply saves partial text once and distinguishes cancel
     appendRequestMessage: (_context, message) => saved.push({...message}),
     renderRequestError: (_context, message) => notices.push(message),
     renderCompletedDeepSeekResponse() {},
-    isRequestVisible: () => false,
-    renderRequestFurryCard() {},
+    isRequestVisible: context => context.active,
     updateRequestUiState() {},
     createAssistantHistoryMessage,
     uiText: text => text,
@@ -46,11 +48,18 @@ test('stopping a DeepSeek reply saves partial text once and distinguishes cancel
   assert.equal(stop(current), false);
   assert.equal(stop({active:true, providerId:'deepseek', nativeFurry:true, partialContent:'兽聚回复'}, 'timeout'), true);
   assert.equal(stop({active:true, providerId:'deepseek'}, 'timeout'), true);
+  const furryResult = {type:'furry_event_result', status:'success', events:[{id:'fcc:1', name:'已收到的活动', startAt:'2026-12-30'}]};
+  const furry = {active:true, providerId:'deepseek', furryResult, furryCard:savedFurryCard({furryResult})};
+  assert.equal(stop(furry), true);
+  assert.equal(stop(furry), false);
+  assert.equal(chatInner.querySelectorAll('.furry-event-card').length, 1);
   assert.deepEqual(saved, [
     {role:'assistant', content:'已收到', cancelled:true},
     {role:'assistant', content:'兽聚回复', interrupted:true},
+    {role:'assistant', content:'', furryResult, cancelled:true},
   ]);
   assert.deepEqual(notices, ['回复超时']);
+  window.close();
 });
 
 async function verifyWebTurns(t, exploration = false, mocked = false) {
@@ -210,13 +219,17 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
       assert.match(history.at(-1).content, /夹具场馆 \d+ · 票价未提供/);
     }
   }
-  const previousCard = chatInner.lastElementChild;
   interrupted = true;
+  const result = {type:'furry_event_result', status:'success', events:[{id:'fcc:1', name:'已收到的活动', startAt:'2026-12-30'}]};
+  overrideResponse = () => new Response(`data: ${JSON.stringify(result)}\n\ndata: {"choices":[{"delta":{"content":"已收到"},"finish_reason":"stop"}]}\n\n`);
+  const previousCount = chatInner.childElementCount;
   await run({history, bubble: window.document.querySelector('#answer'), controller: new AbortController(),
     nativeFurry: true, userId: 'fixture-user', sessionGeneration: 1, conversationId:1795258285119});
   assert.equal(history.at(-1).content, '已收到');
   assert.equal(history.at(-1).interrupted, true);
-  assert.equal(chatInner.lastElementChild, previousCard);
+  assert.equal(chatInner.childElementCount, previousCount + 1);
+  assert.equal(chatInner.lastElementChild.querySelectorAll('.furry-event-card').length, 1);
+  const previousCard = chatInner.lastElementChild;
   assert.deepEqual(errors, [['回复中断，已保留收到的内容', true]]);
   const runPrompt = async (prompt, controller = new AbortController()) => {
     history.push({role:'user', content:prompt});

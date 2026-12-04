@@ -9,6 +9,7 @@ const app = read('../ai/app.js');
 const html = read('../ai.html');
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
 const statusSource = section('function updateWebSearchStatus(', 'async function runDeepSeekRequest(');
+const renderFurrySource = section('function renderRequestFurryCard(', 'function memoryStatusLink(');
 const runSource = section('async function runDeepSeekRequest(', 'const lastRealSendByConversation');
 const buttonSource = section('function updateWebSearchButton()', 'function updateDeepButton()');
 
@@ -66,7 +67,8 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
     addRegenerateButton: noop, decorateVisibleCodeBlocks: noop, saveConversations: noop,
     console: { error: (...args) => errors.push(args), warn: noop }, TextDecoder, Response,
   };
-  const run = new Function(...Object.keys(deps), 'statuses', 'labels', `${statusSource}
+  const run = new Function(...Object.keys(deps), 'statuses', 'labels', `${renderFurrySource}
+    ${statusSource}
     const originalStatus = updateWebSearchStatus;
     updateWebSearchStatus = (context, status) => {
       statuses.push(status); originalStatus(context, status);
