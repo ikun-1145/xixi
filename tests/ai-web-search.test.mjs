@@ -40,6 +40,7 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
   const noop = () => {};
   const deps = {
     sessionGeneration: 0, window: { _isMobile: mobile }, document: dom.window.document,
+    stoppedFurryReplies: new Map(),
     locationSupported: () => Boolean(position), isTemporaryChat: () => false,
     locateDevice: async (_precision, {onStatus}) => { onStatus('locating'); return position; },
     authenticatedFetch: async (_, init) => { submissions.push(JSON.parse(init.body)); },

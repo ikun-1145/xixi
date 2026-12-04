@@ -9,7 +9,7 @@ import {JSDOM} from 'jsdom';
 
 import {appendFurryEventMessage, preloadFurryEventCovers} from '../ai/furry-event-cards.js';
 import {buildFurryEventModelHistory} from '../ai/furry-events.js';
-import {latestSavedFurryCard, savedFurryCard} from '../ai/conversation-turn.js';
+import {latestSavedFurryCard, savedFurryCard, withStoppedFurryReplies} from '../ai/conversation-turn.js';
 import {createAssistantHistoryMessage} from '../ai/reasoning.js';
 
 const workerRoot = process.env.SUNLAND_FURRY_GATEWAY_TEST_ROOT;
@@ -25,8 +25,10 @@ test('stopping a DeepSeek reply saves partial text once and distinguishes cancel
   const notices = [];
   const {window} = new JSDOM('<div></div>');
   const chatInner = window.document.body.firstElementChild;
+  const stoppedFurryReplies = new Map();
   const stop = vm.runInNewContext(`${renderFurrySource}\n${stopSource}\nstopRequest`, {
     chatInner, appendFurryEventMessage, isNearBottom: () => false,
+    stoppedFurryReplies, conversationIdKey: String, cancelServerTurn() {},
     requestCoordinator: {
       canWrite: context => context.active,
       abort: context => {
@@ -53,6 +55,15 @@ test('stopping a DeepSeek reply saves partial text once and distinguishes cancel
   assert.equal(stop(furry), true);
   assert.equal(stop(furry), false);
   assert.equal(chatInner.querySelectorAll('.furry-event-card').length, 1);
+  const parent = {role:'user', id:'user-turn'};
+  const managed = {active:true, conversationId:7, turn:{accepted:true, wire:{message_id:parent.id}}, furryResult, furryCard:savedFurryCard({furryResult})};
+  assert.equal(stop(managed), true);
+  const previews = stoppedFurryReplies.get('7');
+  const visible = withStoppedFurryReplies([parent], previews);
+  assert.deepEqual(savedFurryCard(visible[1]).furryEvents, managed.furryCard.furryEvents);
+  const completed = [parent, {role:'assistant', parent_id:parent.id, furryResult}];
+  assert.deepEqual(withStoppedFurryReplies(completed, previews), completed);
+  assert.equal(previews.size, 0);
   assert.deepEqual(saved, [
     {role:'assistant', content:'已收到', cancelled:true},
     {role:'assistant', content:'兽聚回复', interrupted:true},

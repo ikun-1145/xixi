@@ -382,6 +382,7 @@ setInterval(applyAutoTheme, 10 * 60 * 1000);
 const chat = document.getElementById("chat");
 const chatInner = document.getElementById("chatInner");
 const requestErrorsByConversation = new Map();
+const stoppedFurryReplies = new Map();
 function isNearBottom() {
   return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
 }
@@ -859,7 +860,8 @@ import { renderSafeMarkdown } from './safe-markdown.js?v=20261203-markdown-2';
 import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId } from './history-sync.js?v=20261201-authoritative-history';
 import {
   conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
-} from './conversation-turn.js?v=20261204-fcc-cards';
+  withStoppedFurryReplies,
+} from './conversation-turn.js?v=20261204-fcc-cards-2';
 import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261201-storage-quota';
 import {
   clearChatErrorNotices,
@@ -1281,6 +1283,7 @@ function setSession(identity) {
     stopProActivationPolling = null;
     deletedConversationIds.clear();
     deletingConversationIds.clear();
+    stoppedFurryReplies.clear();
   }
 
 }
@@ -2461,6 +2464,7 @@ function stopRequest(requestContext, reason = "user") {
     renderCompletedDeepSeekResponse(requestContext, requestContext.partialContent, requestContext.reasoningContent);
   }
   if (requestContext.turn && requestCoordinator.canWrite(requestContext)) {
+    rememberStoppedFurryReply(requestContext, reason === 'user');
     void cancelServerTurn(requestContext);
   } else if (requestContext.providerId === "deepseek" && !requestContext.regenerationId && requestCoordinator.canWrite(requestContext)) {
     const content = requestContext.partialContent || "";
@@ -2784,7 +2788,9 @@ async function syncFromCloudForUser(userId) {
         renderChatList();
         if (!selected && current) chatInner.replaceChildren();
         if (selected && (JSON.stringify(selected) !== old || !chatInner.hasChildNodes()) &&
-            !requestCoordinator.activeForConversation(selected.id)) loadChat(selected.id, { preserveSidebar: true });
+            !requestCoordinator.activeForConversation(selected.id)) {
+          loadChat(selected.id, { preserveSidebar: true, preserveScroll: current?.id === selected.id });
+        }
       });
     });
     let failure;
@@ -2951,6 +2957,7 @@ async function deleteConversationForCurrentUser(targetConversation) {
   if (!conversations.length) conversations = nextConversations;
   deletingConversationIds.delete(targetKey);
   requestErrorsByConversation.delete(targetKey);
+  stoppedFurryReplies.delete(targetKey);
 
   const nextConversation = targetIsCurrent
     ? conversations[0]
@@ -3109,7 +3116,7 @@ function animateEmptyChat() {
 welcome.addEventListener("animationend", () => welcome.classList.remove("welcome-enter"));
 input.addEventListener("focus", () => composerEntrance?.cancel());
 
-function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
+function loadChat(id, { preserveSidebar = false, animate = false, preserveScroll = false } = {}) {
   if (!preserveSidebar) closeSidebarDrawer();
   const c = conversations.find(x => x.id === id);
   if (!c) return false;
@@ -3148,12 +3155,14 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
     }
     const renderHistory = cloneRequestHistory(latestConversation.history);
     history = cloneRequestHistory(renderHistory);
+    const readingOffset = preserveScroll && !isNearBottom() ? chat.scrollTop : null;
     if (animate) animateChatExit(chatInner.childElementCount ? chatInner.children : [welcome]);
     else clearChatMotion();
     welcome.classList.remove("welcome-enter");
     chatInner.innerHTML = "";
 
-    renderHistory.filter(message => message.role !== "system").forEach(m => {
+    const visibleHistory = withStoppedFurryReplies(renderHistory, stoppedFurryReplies.get(conversationIdKey(id)));
+    visibleHistory.filter(message => message.role !== "system").forEach(m => {
       const savedCard = savedFurryCard(m, uiText);
       const messageType = m.role === "user" ? "user" : "ai";
       const previews = getVisionHistoryPreviews(m);
@@ -3166,7 +3175,7 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
         try { restoredAttachments=storedHistoryAttachments(m.recoveryOutbox,getCurrentUserId()); }
         catch (error) { logHistoryFailure("stored-attachment", error); }
       }
-      if (!isFurryEventCardMessage(m) && (m.content || getAssistantReasoning(m) || (messageType === "ai" && !savedCard) || restoredAttachments.length)) {
+      if (!isFurryEventCardMessage(m) && (m.content || getAssistantReasoning(m) || m.interrupted === true || m.cancelled === true || (messageType === "ai" && !savedCard) || restoredAttachments.length)) {
         addMessage(m.content, messageType, {
           reasoningContent: getAssistantReasoning(m),
           webActivity: m.webActivity,
@@ -3221,10 +3230,11 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
       showChatErrorNotice({ target: chatInner, message: pendingError.message });
     }
 
-    chat.scrollTop = chat.scrollHeight;
+    chat.scrollTop = readingOffset ?? chat.scrollHeight;
     if (animate && canAnimateChat()) {
       if (!chatInner.childElementCount) animateEmptyChat();
       visibleChatItems(chatInner.children).forEach(({ element }, index) => {
+        if (element.classList.contains('furry-event-message')) return;
         element.style.setProperty("--frost-history-delay", `${Math.min(index, 5) * 40}ms`);
         element.classList.add("history-enter");
       });
@@ -3367,6 +3377,24 @@ function renderRequestFurryCard(requestContext) {
   if (!requestContext.furryCard || requestContext.furryCardRendered || !isRequestVisible(requestContext)) return;
   requestContext.furryCardRendered = true;
   appendFurryEventMessage({ target: chatInner, message: requestContext.furryCard });
+}
+
+function rememberStoppedFurryReply(requestContext, cancelled = false) {
+  const { turn, furryResult, partialContent, reasoningContent } = requestContext;
+  if (!turn?.accepted || !furryResult) return;
+  const parent = turn.wire.message_id ?? turn.wire.parent_id;
+  if (!parent) return;
+  const key = conversationIdKey(requestContext.conversationId);
+  let previews = stoppedFurryReplies.get(key);
+  if (!previews) {
+    previews = new Map();
+    stoppedFurryReplies.set(key, previews);
+  }
+  previews.set(parent, {
+    ...createAssistantHistoryMessage(partialContent || '', reasoningContent || ''),
+    furryResult,
+    ...(cancelled ? { cancelled: true } : { interrupted: true }),
+  });
 }
 
 function memoryStatusLink(status) {
@@ -4257,6 +4285,7 @@ async function runDeepSeekRequest(requestContext) {
       const follow = isRequestVisible(requestContext) && isNearBottom();
       if (serverTurn) {
         if (requestCoordinator.canWrite(requestContext)) {
+          rememberStoppedFurryReply(requestContext);
           if (fullText) renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
           renderRequestFurryCard(requestContext);
           if (follow) chat.scrollTop = chat.scrollHeight;

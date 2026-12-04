@@ -33,6 +33,16 @@ export function runningGeneration(conversation) {
     Date.parse(generation.expires_at) > Date.now() ? generation : null;
 }
 
+export function withStoppedFurryReplies(history, previews) {
+  if (!previews?.size) return history;
+  for (const message of history) {
+    if (message.role === 'assistant') previews.delete(message.parent_id);
+  }
+  return history.flatMap(message => {
+    const preview = message.role === 'user' && previews.get(messageId(message));
+    return preview ? [message, preview] : [message];
+  });
+}
 
 export function savedFurryCard(message, translate = text => text) {
   const result = message?.furryResult;
