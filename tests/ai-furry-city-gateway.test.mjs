@@ -7,8 +7,9 @@ import test from 'node:test';
 import vm from 'node:vm';
 import {JSDOM} from 'jsdom';
 
-import {appendFurryEventMessage} from '../ai/furry-event-cards.js';
-import {buildFurryEventModelHistory, createFurryEventCardMessage, getLatestFurryEventCard} from '../ai/furry-events.js';
+import {appendFurryEventMessage, preloadFurryEventCovers} from '../ai/furry-event-cards.js';
+import {buildFurryEventModelHistory} from '../ai/furry-events.js';
+import {latestSavedFurryCard, savedFurryCard} from '../ai/conversation-turn.js';
 import {createAssistantHistoryMessage} from '../ai/reasoning.js';
 
 const workerRoot = process.env.SUNLAND_FURRY_GATEWAY_TEST_ROOT;
@@ -16,6 +17,7 @@ const explorationArtifact = process.env.SUNLAND_FURRY_EXPLORATION_ARTIFACT;
 const source = readFileSync(new URL('../ai/app.js', import.meta.url), 'utf8');
 const requestSource = source.slice(source.indexOf('async function runDeepSeekRequest('),
   source.indexOf('const lastRealSendByConversation'));
+const renderFurrySource = source.slice(source.indexOf('function renderRequestFurryCard('), source.indexOf('function memoryStatusLink('));
 
 test('stopping a DeepSeek reply saves partial text once and distinguishes cancellation', () => {
   const saved = [];
@@ -33,6 +35,8 @@ test('stopping a DeepSeek reply saves partial text once and distinguishes cancel
     appendRequestMessage: (_context, message) => saved.push({...message}),
     renderRequestError: (_context, message) => notices.push(message),
     renderCompletedDeepSeekResponse() {},
+    isRequestVisible: () => false,
+    renderRequestFurryCard() {},
     updateRequestUiState() {},
     createAssistantHistoryMessage,
     uiText: text => text,
@@ -61,11 +65,11 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
   let interrupted = false;
   let overrideResponse;
   const errors = [];
-  const run = vm.runInNewContext(`${requestSource}\nrunDeepSeekRequest`, {
+  const run = vm.runInNewContext(`${renderFurrySource}\n${requestSource}\nrunDeepSeekRequest`, {
     window, chatInner, setTimeout, clearTimeout, TextDecoder, locationSupported: () => false, isTemporaryChat: () => false,
     localStorage: {getItem: () => 'fixture-session'},
     newHistoryOperationId: () => `city-fixture-${++requestNumber}`,
-    buildFurryEventModelHistory, getLatestFurryEventCard, createFurryEventCardMessage, appendFurryEventMessage,
+    buildFurryEventModelHistory, latestSavedFurryCard, savedFurryCard, appendFurryEventMessage, preloadFurryEventCovers,
     buildVisionMessages: messages => messages,
     apiFetch: async body => {
       assert.equal(body.furry_events_v1, true);
@@ -111,13 +115,40 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
     };
     await runFrames(outcome);
     assert.equal(history.at(-1).content, '兽聚信息暂时获取失败，请稍后再试');
-    history.at(-2).furryPage = {query:{},nextCursor:null};
+    history.at(-1).furryResult.pageQuery = {};
     const previousView = chatInner.lastElementChild;
     history.push({role:'user',content:'不要查兽聚'});
     await runFrames(frame);
     assert.equal(history.at(-1).content, reply);
     assert.equal(window.document.querySelector('#answer').textContent, reply);
     assert.equal(chatInner.lastElementChild, previousView);
+    for (const count of [1, 5, 10]) {
+      const events = Array.from({length: count}, (_, index) => ({id:`fcc:${index}`, name:`活动 ${index}`, startAt:'2026-12-30'}));
+      const result = {type:'furry_event_result', status:'success', callId:'repeat', events:[...events, events[0]], fccMatchCount:42};
+      let wire;
+      overrideResponse = () => new Response(new ReadableStream({start(controller) { wire = controller; }}));
+      const bubble = window.document.querySelector('#answer');
+      const pending = run({history,bubble,controller:new AbortController(),nativeFurry:true,userId:'fixture-user',sessionGeneration:1,conversationId:1795258285119});
+      const emit = value => wire.enqueue(new TextEncoder().encode(`data: ${value}\n\n`));
+      const before = chatInner.childElementCount;
+      emit(JSON.stringify({choices:[{delta:{content:'正常生成的正文'},finish_reason:'stop'}]}));
+      await new Promise(resolve => setTimeout(resolve, 5));
+      assert.equal(bubble.textContent, '正常生成的正文');
+      emit(JSON.stringify(result));
+      emit(JSON.stringify(result));
+      await new Promise(resolve => setTimeout(resolve, 5));
+      assert.equal(chatInner.childElementCount, before);
+      emit('[DONE]');
+      await pending;
+      assert.equal(history.at(-1).content, '正常生成的正文');
+      assert.equal(chatInner.childElementCount, before + 1);
+      assert.equal(chatInner.lastElementChild.querySelectorAll('.furry-event-card').length, count);
+      const restored = savedFurryCard({...history.at(-1), furryEvents:[...events, events[0]]});
+      const view = appendFurryEventMessage({target:chatInner, message:restored, animate:false});
+      assert.equal(view.element.querySelectorAll('.furry-event-card').length, count);
+      assert.equal(view.element.classList.contains('furry-event-enter'), false);
+      view.element.remove();
+    }
     window.close();
     return;
   }
@@ -149,8 +180,8 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
       if (prompt === '推荐5个你觉得适合的') recommendations = rendered;
       if (prompt === '把刚才推荐的几个再显示一下') assert.deepEqual(rendered,recommendations);
       if (prompt === '宁波的' || prompt === '显示几个卡片给我看') {
-        assert.equal(getLatestFurryEventCard(history).furryPage.query.location_scope.name,'宁波');
-        assert.equal(getLatestFurryEventCard(history).furryPage.eventReference,undefined);
+        assert.equal(latestSavedFurryCard(history).furryPage.query.location_scope.name,'宁波');
+        assert.equal(latestSavedFurryCard(history).furryPage.eventReference,undefined);
       }
     }
     window.close();
@@ -164,7 +195,7 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
     history.push({role: 'user', content: prompt});
     await run({history, bubble: window.document.querySelector('#answer'), controller: new AbortController(),
       nativeFurry: true, userId: 'fixture-user', sessionGeneration: 1, conversationId:1795258285119});
-    const card = getLatestFurryEventCard(history);
+    const card = latestSavedFurryCard(history);
     assert.equal(Boolean(card.furryPage.nextCursor), id === 2);
     if (prompt === '第二个活动在哪里？') {
       assert.equal(history.at(-1).content, '夹具地址 3');
@@ -172,11 +203,11 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
     }
     if (id === null) {
       assert.equal(card.furryEvents.length, 0);
-      assert.match(history.at(-1).content, city === '京都' ? /记录不足以确认/ : /FCC 未找到匹配活动/);
+      assert.match(history.at(-1).content, city === '京都' ? /覆盖范围未知/ : /未找到匹配活动/);
     } else {
       assert.equal(card.furryEvents[0].id, `fcc:${id}`);
       assert.ok(chatInner.lastElementChild.textContent.includes(`${city}夹具活动 ${id}`));
-      assert.match(history.at(-1).content, /FCC 找到 \d+ 场匹配活动，本页展示 1 场/);
+      assert.match(history.at(-1).content, /夹具场馆 \d+ · 票价未提供/);
     }
   }
   const previousCard = chatInner.lastElementChild;
@@ -201,7 +232,6 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
   overrideResponse = () => new Response(new ReadableStream({
     start(stream) { stream.enqueue(encoder.encode('data: {"type":"furry_event_result","status":"searching"}\n\n')); },
     pull(stream) {
-      if (!chatInner.querySelector('.is-loading')) return;
       controller.abort();
       stream.error(controller.signal.reason);
     },

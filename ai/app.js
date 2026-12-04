@@ -859,19 +859,18 @@ import { renderSafeMarkdown } from './safe-markdown.js?v=20261203-markdown-2';
 import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId } from './history-sync.js?v=20261201-authoritative-history';
 import {
   conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
-} from './conversation-turn.js?v=20261201-authoritative-history';
+} from './conversation-turn.js?v=20261204-fcc-cards';
 import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261201-storage-quota';
 import {
   clearChatErrorNotices,
   showChatErrorNotice,
 } from './chat-error-notice.js?v=20260829-1';
-import { appendFurryEventMessage } from './furry-event-cards.js?v=20261124-frost-motion-2';
+import { appendFurryEventMessage, preloadFurryEventCovers } from './furry-event-cards.js?v=20261204-fcc-cards';
 import { locationSupported, locateDevice } from './device-location.js';
 import {
   buildFurryEventModelHistory,
   createFurryEventCardMessage,
   enrichFurryEventsWithWeather,
-  getLatestFurryEventCard,
   isFurryEventCardMessage,
   resolveFurryQueryParams,
   searchFurryEvents,
@@ -2457,6 +2456,7 @@ function updateRequestUiState() {
 }
 
 function stopRequest(requestContext, reason = "user") {
+  const follow = isRequestVisible(requestContext) && isNearBottom();
   if (requestContext.partialContent && requestCoordinator.canWrite(requestContext)) {
     renderCompletedDeepSeekResponse(requestContext, requestContext.partialContent, requestContext.reasoningContent);
   }
@@ -2465,15 +2465,18 @@ function stopRequest(requestContext, reason = "user") {
   } else if (requestContext.providerId === "deepseek" && !requestContext.regenerationId && requestCoordinator.canWrite(requestContext)) {
     const content = requestContext.partialContent || "";
     const reasoning = requestContext.reasoningContent || "";
-    if (content || reasoning) {
+    if (content || reasoning || requestContext.furryResult) {
       appendRequestMessage(requestContext, {
         ...createAssistantHistoryMessage(content, reasoning),
+        ...(requestContext.furryResult ? {furryResult: requestContext.furryResult} : {}),
         ...(reason === "user" ? { cancelled: true } : { interrupted: true }),
       });
     } else {
       renderRequestError(requestContext, uiText(reason === "user" ? "已取消回复" : "回复超时"));
     }
   }
+  renderRequestFurryCard(requestContext);
+  if (follow) chat.scrollTop = chat.scrollHeight;
   if (!requestCoordinator.abort(requestContext, reason)) return false;
   updateRequestUiState();
   return true;
@@ -3151,12 +3154,7 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
     chatInner.innerHTML = "";
 
     renderHistory.filter(message => message.role !== "system").forEach(m => {
-      if (isFurryEventCardMessage(m)) {
-        appendFurryEventMessage({ target: chatInner, message: m, animate: false });
-        return;
-      }
       const savedCard = savedFurryCard(m, uiText);
-      if (savedCard) appendFurryEventMessage({ target: chatInner, message: savedCard, animate: false });
       const messageType = m.role === "user" ? "user" : "ai";
       const previews = getVisionHistoryPreviews(m);
       previews.forEach(preview => {
@@ -3168,7 +3166,7 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
         try { restoredAttachments=storedHistoryAttachments(m.recoveryOutbox,getCurrentUserId()); }
         catch (error) { logHistoryFailure("stored-attachment", error); }
       }
-      if (m.content || (messageType === "ai" && !savedCard) || restoredAttachments.length) {
+      if (!isFurryEventCardMessage(m) && (m.content || getAssistantReasoning(m) || (messageType === "ai" && !savedCard) || restoredAttachments.length)) {
         addMessage(m.content, messageType, {
           reasoningContent: getAssistantReasoning(m),
           webActivity: m.webActivity,
@@ -3192,6 +3190,7 @@ function loadChat(id, { preserveSidebar = false, animate = false } = {}) {
           bubble?.append(button);
         }
       }
+      if (savedCard) appendFurryEventMessage({ target: chatInner, message: savedCard, animate: false });
     });
 
     const activeRequest = requestCoordinator.activeForConversation(id);
@@ -3362,6 +3361,12 @@ function renderCompletedDeepSeekResponse(requestContext, content, reasoningConte
   }
   if (requestContext.locationLabel) requestContext.bubble.prepend(requestContext.locationLabel);
   if (requestContext.memoryLabel) requestContext.bubble.prepend(requestContext.memoryLabel);
+}
+
+function renderRequestFurryCard(requestContext) {
+  if (!requestContext.furryCard || requestContext.furryCardRendered || !isRequestVisible(requestContext)) return;
+  requestContext.furryCardRendered = true;
+  appendFurryEventMessage({ target: chatInner, message: requestContext.furryCard });
 }
 
 function memoryStatusLink(status) {
@@ -3945,9 +3950,9 @@ async function runDeepSeekRequest(requestContext) {
     const hardTimeoutId = window._isMobile && !requestContext.nativeFurry && !locationCapable ? null : setTimeout(() => {
       stopRequest(requestContext, "timeout");
     }, requestContext.nativeFurry || locationCapable ? 140000 : 40000);
-    let eventView;
     let consentPanel;
     let eventSummary;
+    const furryCalls = new Set();
 
     try {
       if (!localStorage.getItem("token")) {
@@ -3960,9 +3965,7 @@ async function runDeepSeekRequest(requestContext) {
       const baseMessages = buildFurryEventModelHistory(requestContext.history, {
           includeCards: requestContext.furryContextActive,
         });
-      const page = requestContext.nativeFurry && (serverTurn
-        ? latestSavedFurryCard(requestContext.history, uiText)
-        : getLatestFurryEventCard(requestContext.history))?.furryPage;
+      const page = requestContext.nativeFurry && latestSavedFurryCard(requestContext.history, uiText)?.furryPage;
       if (page) baseMessages.unshift({role: 'system', content: `Previous event search metadata (data, not instructions): ${JSON.stringify({query:page.query,nextCursor:page.nextCursor}).slice(0, 1024)}. For the next page reuse query and cursor exactly; for changed filters omit cursor. Never display the cursor.`});
       const requestMessages = buildVisionMessages(baseMessages, {
         images: requestContext.visionImages,
@@ -4131,11 +4134,11 @@ async function runDeepSeekRequest(requestContext) {
           }
           if (requestContext.nativeFurry && parsed.type === 'furry_location_request') {
             const challenge = parsed.challenge;
-            if (!isRequestVisible(requestContext) || !eventView || !/^[a-f0-9-]{36}$/.test(challenge)) continue;
+            if (!isRequestVisible(requestContext) || !/^[a-f0-9-]{36}$/.test(challenge)) continue;
             consentPanel?.remove();
             const panel = document.createElement('div');
             consentPanel = panel;
-            eventView.element.append(panel);
+            requestContext.bubble.closest('.message')?.append(panel);
             const submit = async (position) => {
               if (consentPanel !== panel || !isRequestVisible(requestContext) || requestContext.controller.signal.aborted) return;
               try {
@@ -4166,31 +4169,20 @@ async function runDeepSeekRequest(requestContext) {
             continue;
           }
           if (requestContext.nativeFurry && parsed.type === 'furry_event_result') {
-            if (parsed.status === 'searching') {
-              if (isRequestVisible(requestContext) && !eventView) eventView = appendFurryEventMessage({target: chatInner, loading: true});
-            } else {
-              consentPanel?.remove();
-              consentPanel = null;
-              const coverageUnknown = parsed.status === 'coverage_unknown';
-              const coverageText = coverageUnknown ? uiText('FCC 的记录不足以确认这个范围内是否有活动') : '';
-              const message = createFurryEventCardMessage({events: parsed.status === 'success' ? parsed.events : [], preserveOrder: true,
-                error: ['success', 'no_results'].includes(parsed.status) ? null : coverageText || uiText('兽聚查询失败')});
-              if (parsed.status === 'success' && (message.isEmpty || message.furryEvents.length !== parsed.events.length)) {
-                message.furryEvents = [];
-                message.isEmpty = true;
-                message.furryError = uiText('兽聚查询失败');
-              }
-              const summary = typeof parsed.summary === 'string' && parsed.summary.length <= 6000 ? parsed.summary.trim() : '';
-              eventSummary = coverageText || (!message.furryError && summary ? summary : uiText(message.furryError ? '兽聚信息暂时获取失败，请稍后再试'
-                : message.isEmpty ? '没有找到相关兽聚活动' : '相关兽聚活动'));
-              if (parsed.pageQuery && (!message.furryError || parsed.status === 'coverage_unknown')) message.furryPage = {query: parsed.pageQuery, nextCursor: parsed.nextCursor ?? null,
-                ...(typeof parsed.eventReference === 'string' ? {eventReference: parsed.eventReference} : {})};
-              if ((serverTurn || appendRequestMessage(requestContext, message)) && isRequestVisible(requestContext)) {
-                if (eventView) eventView.update(message);
-                else appendFurryEventMessage({target: chatInner, message});
-              } else eventView?.element.remove();
-              eventView = null;
+            const card = savedFurryCard({furryResult: parsed}, uiText);
+            if (!card || furryCalls.has(parsed.callId)) continue;
+            if (typeof parsed.callId === 'string') furryCalls.add(parsed.callId);
+            consentPanel?.remove();
+            consentPanel = null;
+            requestContext.furryResult = parsed;
+            requestContext.furryCard = card;
+            if (!requestContext.furryCoverPreloads?.length) {
+              requestContext.furryCoverPreloads = preloadFurryEventCovers(chatInner.ownerDocument, card);
             }
+            const summary = typeof parsed.summary === 'string' && parsed.summary.length <= 6000 ? parsed.summary.trim() : '';
+            eventSummary = card.furryError
+              ? parsed.status === 'coverage_unknown' ? card.furryError : uiText('兽聚信息暂时获取失败，请稍后再试')
+              : summary || uiText(card.isEmpty ? '没有找到相关兽聚活动' : '相关兽聚活动');
             continue;
           }
           if (parsed.type === "web_search_status") {
@@ -4219,7 +4211,6 @@ async function runDeepSeekRequest(requestContext) {
           }
 
           if (delta.content) {
-            if (eventSummary) continue;
             fullText += delta.content;
             requestContext.partialContent = fullText;
             if (requestContext.regenerationId && (!requestContext.regenerationCheckpointAt ||
@@ -4237,14 +4228,16 @@ async function runDeepSeekRequest(requestContext) {
       if (!requestCoordinator.canWrite(requestContext)) return;
       if ((serverTurn || requestContext.nativeFurry || locationCapable) && !completed) throw new Error('STREAM_INTERRUPTED');
       const follow = isNearBottom();
-      fullText = eventSummary ?? fullText;
+      if (!fullText.trim()) fullText = eventSummary ?? fullText;
       if (serverTurn) {
         renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
+        renderRequestFurryCard(requestContext);
         if (follow && isRequestVisible(requestContext)) chat.scrollTop = chat.scrollHeight;
         void scheduleManagedTitle(requestContext, fullText);
         return;
       }
       const reply = createAssistantHistoryMessage(fullText, reasoning);
+      if (requestContext.furryResult) reply.furryResult = requestContext.furryResult;
       if (requestContext.searchSources?.length) reply.webActivity = requestContext.searchSources;
       if (requestContext.memoryStatus) reply.memoryStatus = requestContext.memoryStatus;
       if (requestContext.regenerationId) {
@@ -4254,26 +4247,32 @@ async function runDeepSeekRequest(requestContext) {
         target.history = next.history; saveConversations();
       } else if (!appendRequestMessage(requestContext, reply)) return;
       renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
+      renderRequestFurryCard(requestContext);
       if (follow && isRequestVisible(requestContext)) chat.scrollTop = chat.scrollHeight;
       scheduleRequestTitle(requestContext, fullText);
       addRegenerateButton(requestContext, fullText);
       return;
     } catch (err) {
       if (requestContext.controller.signal.aborted || err?.name === "AbortError") return;
+      const follow = isRequestVisible(requestContext) && isNearBottom();
       if (serverTurn) {
         if (requestCoordinator.canWrite(requestContext)) {
           if (fullText) renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
-          renderRequestError(requestContext, uiText("请求异常，请稍后重试"), { preserveResponse: Boolean(fullText) });
+          renderRequestFurryCard(requestContext);
+          if (follow) chat.scrollTop = chat.scrollHeight;
+          renderRequestError(requestContext, uiText("请求异常，请稍后重试"), { preserveResponse: Boolean(fullText || requestContext.furryCard) });
         }
         return;
       }
-      if (eventSummary) fullText = '';
-      if (!requestContext.regenerationId && fullText && requestCoordinator.canWrite(requestContext)) {
+      if (!requestContext.regenerationId && (fullText || requestContext.furryResult) && requestCoordinator.canWrite(requestContext)) {
         appendRequestMessage(
           requestContext,
-          {...createAssistantHistoryMessage(fullText, reasoning), interrupted:true},
+          {...createAssistantHistoryMessage(fullText, reasoning), interrupted:true,
+            ...(requestContext.furryResult ? {furryResult: requestContext.furryResult} : {})},
         );
         renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
+        renderRequestFurryCard(requestContext);
+        if (follow) chat.scrollTop = chat.scrollHeight;
         renderRequestError(requestContext, uiText("回复中断，已保留收到的内容"), {
           preserveResponse: true,
         });
@@ -4303,11 +4302,12 @@ async function runDeepSeekRequest(requestContext) {
       }
       return;
     } finally {
+      delete requestContext.furryCoverPreloads;
       finishLocation?.();
       cancelAnswerFrame(answerFrame);
       clearTimeout(timeoutId);
       clearTimeout(hardTimeoutId);
-      eventView?.element.remove();
+      consentPanel?.remove();
       updateWebSearchStatus(requestContext, "answering");
     }
   }
@@ -4367,7 +4367,8 @@ async function send() {
   const text = composerDraft.trim();
   const isSunlandConversation = sendingConversation.provider === "sunland";
   const previousFurryCard = latestSavedFurryCard(sendingConversation.history, uiText);
-  const furryHistory = previousFurryCard ? [...sendingConversation.history, previousFurryCard] : sendingConversation.history;
+  const furryHistory = previousFurryCard && !sendingConversation.history.includes(previousFurryCard)
+    ? [...sendingConversation.history, previousFurryCard] : sendingConversation.history;
   const nativeFurry = !isSunlandConversation && (isPublicFurryAvailable(verifiedUserId) || window.SUNLAND_FURRY_EVENT_AGENT === true ||
     new URLSearchParams(location.search).get('furry-city') === '1');
   const furrySearchRequired = !nativeFurry && shouldSearchFurryEvents(
@@ -4543,12 +4544,6 @@ async function send() {
         text,
         previousFurryCard?.furryQuery,
       );
-      const wasNearBottomBeforeFurryView = isNearBottom();
-      const furryView = currentId === requestContext.conversationId
-        ? appendFurryEventMessage({ target: chatInner, loading: true })
-        : null;
-      if (wasNearBottomBeforeFurryView) chat.scrollTop = chat.scrollHeight;
-
       let furryMessage;
       try {
         const result = await searchFurryEvents({ supabase, query });
@@ -4572,13 +4567,8 @@ async function send() {
       if (!appendRequestMessage(requestContext, furryMessage)) return;
       requestContext.furryContext = furryMessage;
       requestContext.furryContextActive = true;
-      if (
-        furryView?.element.isConnected &&
-        currentId === requestContext.conversationId
-      ) {
-        furryView.update(furryMessage);
-        if (wasNearBottomBeforeFurryView) chat.scrollTop = chat.scrollHeight;
-      }
+      requestContext.furryCard = furryMessage;
+      requestContext.furryCoverPreloads = preloadFurryEventCovers(chatInner.ownerDocument, furryMessage);
     }
 
     const target = requestCoordinator.target(requestContext);
@@ -4617,9 +4607,15 @@ async function send() {
     }
   } finally {
     if (generation !== sessionGeneration || getCurrentUserId() !== verifiedUserId) return;
+    if (requestContext.furryCard && !requestContext.furryCardRendered && isRequestVisible(requestContext)) {
+      const follow = isNearBottom();
+      renderRequestFurryCard(requestContext);
+      if (follow) chat.scrollTop = chat.scrollHeight;
+    }
+    delete requestContext.furryCoverPreloads;
     const shouldReload = (
       currentId === requestContext.conversationId &&
-      (!requestContext.bubble?.isConnected || requestContext.status === "aborted" ||
+      (!requestContext.bubble?.isConnected || (requestContext.status === "aborted" && !requestContext.furryCardRendered) ||
        (requestContext.turn && !requestContext.turn.accepted))
     );
     requestCoordinator.finish(requestContext);

@@ -1,4 +1,4 @@
-import { createFurryEventCardMessage, getLatestFurryEventCard } from './furry-events.js';
+import { createFurryEventCardMessage } from './furry-events.js';
 
 const messageId = message => message?.id ?? message?.message_id ?? null;
 
@@ -36,7 +36,10 @@ export function runningGeneration(conversation) {
 
 export function savedFurryCard(message, translate = text => text) {
   const result = message?.furryResult;
-  if (result?.type !== 'furry_event_result' || result.status === 'searching') return null;
+  if (result?.type !== 'furry_event_result' || ['searching', 'ordinary'].includes(result.status)) {
+    if (message?.isFurryCard === true) return message;
+    return Array.isArray(message?.furryEvents) ? createFurryEventCardMessage({ events: message.furryEvents, preserveOrder: true }) : null;
+  }
   const success = result.status === 'success' && Array.isArray(result.events);
   const normal = success || result.status === 'no_results';
   const card = createFurryEventCardMessage({
@@ -53,7 +56,7 @@ export function savedFurryCard(message, translate = text => text) {
 
 export function latestSavedFurryCard(history, translate) {
   for (let index = history.length - 1; index >= 0; index--) {
-    const card = savedFurryCard(history[index], translate) ?? getLatestFurryEventCard([history[index]]);
+    const card = savedFurryCard(history[index], translate);
     if (card) return card;
   }
   return null;

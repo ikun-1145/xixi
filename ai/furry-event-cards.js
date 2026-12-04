@@ -235,3 +235,13 @@ export function appendFurryEventMessage({ target, message = null, loading = fals
     },
   };
 }
+
+export function preloadFurryEventCovers(documentRef, message) {
+  return message.furryEvents.slice(0, 2).flatMap(event => {
+    if (!event.cover) return [];
+    const image = documentRef.createElement('img');
+    image.referrerPolicy = 'no-referrer';
+    image.src = event.cover;
+    return [image];
+  });
+}
