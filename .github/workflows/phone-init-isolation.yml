@@ -1,11 +1,6 @@
 name: Phone auth isolated PostgreSQL acceptance
 
-on:
-  pull_request:
-    paths:
-      - 'workers/phone-auth/**'
-      - '.github/workflows/phone-init-isolation.yml'
-  workflow_dispatch:
+on: workflow_dispatch
 
 # Synthetic data only. No production credentials, datasets, or remote resources.
 permissions:

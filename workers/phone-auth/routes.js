@@ -4,6 +4,8 @@ import { sendPhoneCode, checkPhoneCode, checkUnifiedPhoneCode, requireUnifiedPho
 import { validatePhoneEmailConfig } from './email-reauth.js';
 
 const PREFIX = '/v1/phone/';
+// Frozen until the project owner explicitly requests reactivation.
+const PHONE_AUTH_FROZEN = true;
 const ROUTES = new Set(['send-code', 'verify-code', 'unified/verify', 'unified/email/send', 'unified/register', 'unified/register-phone', 'status', 'reauth/email/send', 'reauth/email', 'reauth/phone', 'bind', 'change', 'unbind', 'delete-authorize']);
 const ACTIONS = new Set(['bind', 'change', 'unbind', 'delete']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -51,7 +53,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
       if (!ROUTES.has(route) || request.method === 'OPTIONS') return existingWorker.fetch(request, env, executionContext);
       try {
         if (request.method !== 'POST') throw new PhoneAuthError('INVALID_REQUEST', 405);
-        if (env?.PHONE_IDENTITY_ENABLED !== 'true') throw new PhoneAuthError('IDENTITY_DISABLED', 503);
+        if (PHONE_AUTH_FROZEN || env?.PHONE_IDENTITY_ENABLED !== 'true') throw new PhoneAuthError('IDENTITY_DISABLED', 503);
         // The configured relay template only covers registration and login.
         // Keep account management and reauthentication closed even if a
         // separate feature switch is accidentally enabled.

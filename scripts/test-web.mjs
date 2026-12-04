@@ -14,9 +14,11 @@ const files = readdirSync(new URL('../tests/', import.meta.url)).filter(name => 
 for (const name of privateFiles) {
   if (!files.includes(name)) throw Error(`Missing private Worker test file: ${name}`);
 }
-const selected = files.filter(name => privateFiles.has(name) === (mode === 'private-worker'));
+const selected = files.filter(name => mode === 'private-worker'
+  ? privateFiles.has(name)
+  : !name.startsWith('phone-') && !privateFiles.has(name));
 if (!selected.length) throw Error(`No ${mode} test files selected`);
-console.log(`Running ${selected.length} ${mode} test files; the two suites together cover npm test.`);
+console.log(`Running ${selected.length} ${mode} test files.`);
 const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...selected.map(name => `tests/${name}`)], { stdio: 'inherit' });
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;

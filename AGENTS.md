@@ -1,4 +1,8 @@
 # AGENTS.md
+
+## 手机号功能冻结
+
+手机号登录、注册、绑定、换绑、解绑、短信及其专属 UI、API、配置和测试处于 Frozen / Disabled 状态。保留代码和数据，不启用、不主动开发、不执行专项测试，也不纳入常规发布验收；只有项目所有者明确要求解除冻结才可恢复。共享认证、安全逻辑和基础设施不在冻结范围内；若冻结代码阻止编译，只做必要的兼容修复。
 # ⚠️ MUST READ FIRST
 
 You MUST read this file before doing anything.
