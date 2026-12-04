@@ -308,3 +308,17 @@ test('a pending legacy import remains local and cannot leak device-only attachme
   assert.equal(remote.calls.length, 1);
   assert.deepEqual(remote.calls[0].p_upserts.map(item => item.record.id), ['ordinary']);
 });
+
+test('appending a message preserves a legacy image preview and its CAS base', async () => {
+  const remote = server();
+  const legacy = record(['旧图片']);
+  legacy.history[0].imagePreviews = [{type:'image', mimeType:'image/png', dataUrl:'data:image/png;base64,iVBORw0KGgo='}];
+  remote.rows = [copy(legacy)];
+  const sync = device(remote);
+  const next = copy(legacy);
+  next.history.push({role:'user', content:'新文字'});
+  await sync.save(() => [next]);
+  assert.deepEqual(remote.calls[0].p_upserts[0].expected_record, legacy);
+  assert.deepEqual(remote.rows[0].history[0], legacy.history[0]);
+  assert.equal(remote.rows[0].history[1].content, '新文字');
+});
