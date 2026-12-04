@@ -27,7 +27,7 @@ const projectRequire = createRequire(new URL("../package.json", import.meta.url)
 const { JSDOM } = projectRequire("jsdom");
 
 test("first launch provides a usable login path and creates an empty chat", () => {
-  assert.match(loginHtml, /登录 Sunland AI · Beta/u);
+  assert.match(loginHtml, /登录霜蓝 AI/u);
   assert.match(loginHtml, /输入邮箱获取验证码，无需注册/u);
   assert.match(loginHtml, /for="emailInput">邮箱/u);
   assert.match(loginHtml, /for="codeInput">验证码/u);
@@ -48,8 +48,8 @@ test("first launch provides a usable login path and creates an empty chat", () =
 test("Sunland is discoverable before a conversation starts and its limits are explicit", () => {
   assert.match(appSource, /loadModelCatalog\(publicSupabase\)/u);
   assert.match(appSource, /model\.provider === "sunland"/u);
-  assert.match(appSource, /Sunland AI · Beta 暂不支持深度思考/u);
-  assert.match(appSource, /Sunland AI · Beta 暂不支持文件上传/u);
+  assert.match(appSource, /霜蓝 AI 模型暂不支持深度思考/u);
+  assert.match(appSource, /霜蓝 AI 模型暂不支持文件上传/u);
   assert.match(
     appSource,
     /当前对话已绑定 Sunland AI。请新建对话以切换模型。/u,
@@ -64,7 +64,7 @@ test("login, identity and request failures give a recoverable next action", () =
   assert.match(identitySource, /请重新登录后再试一下/u);
   assert.match(
     appSource,
-    /Sunland AI · Beta 暂时出了点问题，请稍后重试/u,
+    /霜蓝 AI 暂时出了点问题，请稍后重试/u,
   );
   assert.match(appSource, /await classifyAiResponseError\(res\)/u);
   const errorPolicySource = fs.readFileSync(new URL("../ai/ai-request-errors.js", import.meta.url), "utf8");
@@ -106,7 +106,7 @@ test("remote AI contract and settings distinguish Knowledge from name Memory", (
   assert.match(settingsHtml, /暂无用户教学知识|正在读取教学知识/u);
 });
 
-test("Beta Diagnostics consent and empty state remain understandable before details", () => {
+test("Local diagnostics consent and empty state remain understandable before details", () => {
   const dom = new JSDOM(settingsHtml);
   const { document } = dom.window;
   const section = document.getElementById("betaDiagnosticsSection");

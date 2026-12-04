@@ -379,7 +379,7 @@ test("preview, copy and download use the same whitelisted export without identit
   assert.equal(exportedResult.ok, true);
   assert.equal(copied[0], displayed);
   assert.equal(downloads[0].json, displayed);
-  assert.equal(downloads[0].filename, "sunland-beta-diagnostics.json");
+  assert.equal(downloads[0].filename, "sunland-diagnostics.json");
   assert.doesNotMatch(
     displayed,
     /private-user|example\.com|"(?:deviceSecret|opaqueNamespace|localStorageKey|userId|conversationId|subject|object|timestamp)"\s*:/iu,

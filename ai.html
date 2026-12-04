@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
-<script defer src="p/js/site-i18n-extra.js?v=20261203-markdown"></script>
-<script defer src="p/js/site-i18n.js?v=20261203-memory-ui"></script>
+<script defer src="p/js/site-i18n-extra.js?v=20261204-stable"></script>
+<script defer src="p/js/site-i18n.js?v=20261204-stable"></script>
 
-<title>Sunland AI · Beta</title>
+<title>霜蓝 AI</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="p/css/icons.css?v=20260829-1">
 
@@ -74,7 +74,7 @@
 
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Sunland AI · Beta">
+<meta name="apple-mobile-web-app-title" content="霜蓝 AI">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <!-- 网站 favicon -->
 <link rel="icon" type="image/png" href="/favicon.png">
@@ -186,7 +186,7 @@ html.night .app-loading-spinner {
 }
 </style>
 <link rel="stylesheet" href="ai/frost-tokens.css?v=5">
-<link rel="stylesheet" href="ai/frost-chat.css?v=12">
+<link rel="stylesheet" href="ai/frost-chat.css?v=13">
 <link rel="stylesheet" href="ai/announcement-reminders.css">
 <link rel="stylesheet" href="ai/achievements.css">
 
@@ -251,14 +251,14 @@ child-src *;
   <!-- 左边 -->
   <div class="top-brand">
     <button id="menuToggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="搜索历史对话"><span class="ui-svg-icon icon-menu" aria-hidden="true"></span></button>
-    <div class="top-wordmark">Sunland AI <span>Beta</span></div>
+    <div class="top-wordmark">霜蓝 AI</div>
   </div>
 
   <!-- 右边 -->
   <div class="top-actions">
     <button id="quickNewChat" type="button" aria-label="新对话" title="新对话"><span aria-hidden="true">＋</span></button>
     <button id="temporaryChatBtn" type="button" aria-label="临时对话" aria-pressed="false" title="临时对话"><span class="ui-svg-icon icon-shield-check" aria-hidden="true"></span></button>
-    <button class="ghost-btn" id="downloadBtn" onclick="location.href='download.html'">下载公测版</button>
+    <button class="ghost-btn" id="downloadBtn" onclick="location.href='download.html'">下载客户端</button>
 
     <button type="button" class="avatar" id="avatarBtn" aria-label="账号" aria-controls="userMenu"></button>
 
@@ -726,7 +726,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=20261203-achievements";
+  appScript.src = "ai/app.js?v=20261204-stable";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });

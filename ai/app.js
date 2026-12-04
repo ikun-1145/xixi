@@ -1625,8 +1625,8 @@ function updateProviderCapabilityUI() {
     fileUpload: !isSunland,
   };
 
-  const deepDisabledMessage = "Sunland AI · Beta 暂不支持深度思考";
-  const uploadDisabledMessage = "Sunland AI · Beta 暂不支持文件上传";
+  const deepDisabledMessage = "霜蓝 AI 模型暂不支持深度思考";
+  const uploadDisabledMessage = "霜蓝 AI 模型暂不支持文件上传";
 
   deepBtn.disabled = isSunland;
   deepBtn.setAttribute("aria-disabled", String(isSunland));
@@ -3799,7 +3799,7 @@ function renderRequestError(requestContext, message, { preserveResponse = false 
 }
 
 async function sendSunlandMessage(requestContext) {
-  const errorMessage = uiText("Sunland AI · Beta 暂时出了点问题，请稍后重试");
+  const errorMessage = uiText("霜蓝 AI 暂时出了点问题，请稍后重试");
   try {
     if (isRequestVisible(requestContext)) requestContext.bubble.innerHTML = "";
     const provider = providerRegistry.get("sunland");

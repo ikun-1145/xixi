@@ -13,12 +13,12 @@ import {
 } from "./verified-identity.js";
 
 const ENABLE_CONFIRMATION =
-  "开启后，只会在此设备保存匿名聚合数据，不会自动上传。确定参与本地 Beta 诊断吗？";
+  "开启后，只会在此设备保存匿名聚合数据，不会自动上传。确定开启本地诊断吗？";
 const EXPORT_CONFIRMATION =
   "导出内容只包含上方显示的匿名聚合数据。";
 const CLEAR_CONFIRMATION =
-  "确定清除此设备上当前账号的本地 Beta 诊断数据吗？此操作不会删除聊天记录、姓名记忆或教学知识。";
-const EXPORT_FILENAME = "sunland-beta-diagnostics.json";
+  "确定清除此设备上当前账号的本地诊断数据吗？此操作不会删除聊天记录、姓名记忆或教学知识。";
+const EXPORT_FILENAME = "sunland-diagnostics.json";
 
 const COUNTER_LABELS = Object.freeze([
   ["requestCompleted", "Sunland 请求总数"],
@@ -428,7 +428,7 @@ export function createSunlandBetaDiagnosticsController({
       if (nextMode === "local") {
         await loadSnapshotForIdentity();
         setStatus(
-          "已开启本地 Beta 诊断。当前不会自动上传任何数据。",
+          "已开启本地诊断。不会自动上传任何数据。",
           "success",
         );
       } else {

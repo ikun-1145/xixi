@@ -29,16 +29,16 @@ const publicPageTitles = new Map([
   ["donate.html", "Support - Frost"],
   ["egg.html", "Hidden Layer · Frost Protocol"],
   ["deep.html", "HiddenLayer Deep"],
-  ["login.html", "Sign in to Sunland AI · Beta"],
-  ["ai.html", "Sunland AI · Beta"],
-  ["ai_settings.html", "Settings - Sunland AI · Beta"],
-  ["announcements.html", "Announcements - Sunland AI · Beta"],
+  ["login.html", "Sign in to Sunland AI"],
+  ["ai.html", "Sunland AI"],
+  ["ai_settings.html", "Settings - Sunland AI"],
+  ["announcements.html", "Announcements - Sunland AI"],
   ["copilot.html", "HuFuBao · AI Reply Copilot for Furry Communities"],
   ["verify.html", "Information Verification · Sunland"],
-  ["download.html", "Sunland AI · Beta — Redefining Intelligent Interaction"],
+  ["download.html", "Sunland AI — AI Chat Assistant"],
   ["oauth-callback.html", "Signing you in…"],
-  ["privacy.html", "Sunland AI · Beta Privacy Policy"],
-  ["xukexieyi.html", "Sunland AI · Beta Terms of Service"],
+  ["privacy.html", "Sunland AI Privacy Policy"],
+  ["xukexieyi.html", "Sunland AI Terms of Service"],
 ]);
 
 function createDom(html, language = "en") {

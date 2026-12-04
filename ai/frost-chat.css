@@ -87,16 +87,6 @@ html:is(.night, .dark) body.frost-chat #app {
 .frost-chat .top-actions { display: flex; align-items: center; gap: 8px; }
 .frost-chat .top-actions { position: relative; inset: auto; transform: none; flex-wrap: nowrap; }
 .frost-chat .top-wordmark { font-size: 1rem; font-weight: 750; letter-spacing: -.025em; }
-.frost-chat .top-wordmark span {
-  display: inline-block;
-  margin-left: 2px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--frost-iris-tint);
-  color: var(--frost-iris);
-  font: 650 .65rem/1.4 var(--frost-mono);
-  vertical-align: 2px;
-}
 .frost-chat :is(#menuToggle, #avatarBtn) {
   display: grid;
   place-items: center;
@@ -1002,7 +992,6 @@ body.frost-chat .furry-event-skeleton {
     padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
   }
   .frost-chat .left-tools { gap: 4px; }
-  .frost-chat .top-wordmark span { display: none; }
 }
 @media (max-width: 340px) {
   .frost-chat #app > .header,

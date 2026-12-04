@@ -704,10 +704,10 @@
     "ko": "오늘 왼쪽 20 메시지",
     "es": "Quedan 20 mensajes hoy"
   },
-  "下载公测版": {
-    "zh-Hant": "下載公測版",
-    "ko": "다운로드 Beta",
-    "es": "Descargar Beta"
+  "下载客户端": {
+    "zh-Hant": "下載用戶端",
+    "ko": "앱 다운로드",
+    "es": "Descargar la aplicación"
   },
   "升级 Pro": {
     "zh-Hant": "升級 Pro",
@@ -728,11 +728,6 @@
     "zh-Hant": "上傳檔案",
     "ko": "파일 업로드",
     "es": "Cargar archivo"
-  },
-  "Sunland AI · Beta 暂不支持图片上传": {
-    "zh-Hant": "Sunland AI · Beta 暫不支援圖片上傳",
-    "ko": "Sunland AI · Beta는 아직 이미지 업로드를 지원하지 않습니다",
-    "es": "Sunland AI · Beta aún no admite la carga de imágenes"
   },
   "每次只能上传 1 张图片": {
     "zh-Hant": "每次只能上傳 1 張圖片",
@@ -834,15 +829,15 @@
     "ko": "· 무제한",
     "es": "Pro · Unlimited"
   },
-  "Sunland AI · Beta 暂不支持深度思考": {
-    "zh-Hant": "Sunland AI · Beta 暫不支援深度思考",
-    "ko": "Sunland AI · Beta는 아직 깊은 생각을 지원하지 않습니다",
-    "es": "Sunland AI · Beta todavía no apoya el pensamiento profundo"
+  "霜蓝 AI 模型暂不支持深度思考": {
+    "zh-Hant": "霜藍 AI 模型暫不支援深度思考",
+    "ko": "Sunland AI 모델은 아직 심층 사고를 지원하지 않습니다",
+    "es": "El modelo de Sunland AI aún no admite el razonamiento profundo"
   },
-  "Sunland AI · Beta 暂不支持文件上传": {
-    "zh-Hant": "Sunland AI · Beta 暫不支援檔案上傳",
-    "ko": "Sunland AI · Beta는 아직 파일을 지원하지 않습니다",
-    "es": "Sunland AI · Beta todavía no soporta cargas de archivos"
+  "霜蓝 AI 模型暂不支持文件上传": {
+    "zh-Hant": "霜藍 AI 模型暫不支援檔案上傳",
+    "ko": "Sunland AI 모델은 아직 파일 업로드를 지원하지 않습니다",
+    "es": "El modelo de Sunland AI aún no admite la carga de archivos"
   },
   "当前对话已绑定 Sunland AI。请新建对话以切换模型。": {
     "zh-Hant": "當前對話已繫結 Sunland AI。請新建對話以切換模型。",
@@ -1009,10 +1004,10 @@
     "ko": "이 메시지는 안전 검사를 통과하지 않았다. 다시 시도하십시오.",
     "es": "Este mensaje no pasó el control de seguridad. Por favor, revisen y vuelvan a intentarlo."
   },
-  "Sunland AI · Beta 暂时出了点问题，请稍后重试": {
-    "zh-Hant": "Sunland AI · Beta 暫時出了點問題，請稍後重試",
-    "ko": "Sunland AI · Beta는 임시 문제 발생. 나중에 다시 시도하십시오.",
-    "es": "Sunland AI · Beta encontró un problema temporal. Por favor, intente de nuevo más tarde."
+  "霜蓝 AI 暂时出了点问题，请稍后重试": {
+    "zh-Hant": "霜藍 AI 暫時出了點問題，請稍後重試",
+    "ko": "Sunland AI에 일시적인 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+    "es": "Sunland AI ha encontrado un problema temporal. Inténtalo de nuevo más tarde."
   },
   "响应较慢，请稍等…": {
     "zh-Hant": "響應較慢，請稍等…",
@@ -1094,10 +1089,10 @@
     "ko": "깊은 생각 장애인",
     "es": "Pensamiento profundo discapacitados"
   },
-  "登录 Sunland AI · Beta": {
-    "zh-Hant": "登入 Sunland AI · Beta",
-    "ko": "Sunland AI에 로그인 · Beta",
-    "es": "Iniciar sesión en Sunland AI · Beta"
+  "登录霜蓝 AI": {
+    "zh-Hant": "登入霜藍 AI",
+    "ko": "Sunland AI에 로그인",
+    "es": "Iniciar sesión en Sunland AI"
   },
   "输入邮箱获取验证码，无需注册": {
     "zh-Hant": "輸入郵箱獲取驗證碼，無需註冊",
@@ -1319,10 +1314,10 @@
     "ko": "로그인 오류",
     "es": "Error de registro"
   },
-  "设置 - Sunland AI · Beta": {
-    "zh-Hant": "設定 - Sunland AI · Beta",
-    "ko": "설정 - Sunland AI · 베타",
-    "es": "Ajustes - Sunland AI · Beta"
+  "设置 - 霜蓝 AI": {
+    "zh-Hant": "設定 - 霜藍 AI",
+    "ko": "설정 - Sunland AI",
+    "es": "Ajustes - Sunland AI"
   },
   "普通用户": {
     "zh-Hant": "普通使用者",
@@ -1414,10 +1409,10 @@
     "ko": "Sunland AI 클라이언트 다운로드",
     "es": "Descargar el cliente de Sunland AI"
   },
-  "Sunland AI · Beta 数据管理": {
-    "zh-Hant": "Sunland AI · Beta 資料管理",
-    "ko": "Sunland AI · 베타 데이터 관리",
-    "es": "Sunland AI · Administración de datos de Beta"
+  "霜蓝 AI 数据管理": {
+    "zh-Hant": "霜藍 AI 資料管理",
+    "ko": "Sunland AI 데이터 관리",
+    "es": "Gestión de datos de Sunland AI"
   },
   "姓名记忆": {
     "zh-Hant": "姓名記憶",
@@ -1474,10 +1469,10 @@
     "ko": "공지",
     "es": "Anuncios"
   },
-  "公告 - Sunland AI · Beta": {
-    "zh-Hant": "公告 - Sunland AI · Beta",
-    "ko": "공지 - Sunland AI · Beta",
-    "es": "Anuncios - Sunland AI · Beta"
+  "公告 - 霜蓝 AI": {
+    "zh-Hant": "公告 - 霜藍 AI",
+    "ko": "공지 - Sunland AI",
+    "es": "Anuncios - Sunland AI"
   },
   "返回设置": {
     "zh-Hant": "返回設定",
@@ -1514,20 +1509,20 @@
     "ko": "게시 시간: ",
     "es": "Publicado: "
   },
-  "Beta 诊断（仅本地）": {
-    "zh-Hant": "Beta 診斷（僅本地）",
-    "ko": "Beta 진단 (현지 전용)",
-    "es": "Diagnóstico beta (sólo local)"
+  "诊断（仅本地）": {
+    "zh-Hant": "診斷（僅本機）",
+    "ko": "진단(이 기기에만 저장)",
+    "es": "Diagnósticos (solo locales)"
   },
   "默认关闭，可随时清除": {
     "zh-Hant": "預設關閉，可隨時清除",
     "ko": "기본으로 해제하고 언제든지 취소",
     "es": "Desactivado por defecto y claro en cualquier momento"
   },
-  "参与本地 Beta 诊断后，Sunland AI 会在此设备上统计匿名的理解结果和性能分桶，用于帮助改进 Beta 体验。诊断不会自动上传，也不包含对话内容、姓名、教学知识或账号标识。": {
-    "zh-Hant": "參與本地 Beta 診斷後，Sunland AI 會在此裝置上統計匿名的理解結果和效能分桶，用於幫助改進 Beta 體驗。診斷不會自動上傳，也不包含對話內容、姓名、教學知識或賬號標識。",
-    "ko": "활성화 할 때, Sunland AI는 익명 이해 결과 및 성능 버킷이 장치에서 베타를 개선합니다. 진단은 자동으로 업로드되지 않으며 채팅 내용, 이름, 가르침 지식, 또는 계정 식별자를 포함하지 않습니다.",
-    "es": "Cuando está habilitado, Sunland AI almacena resultados de comprensión anónima y cubos de rendimiento en este dispositivo para mejorar el Beta. Los diagnósticos nunca se suben automáticamente y no contienen contenido de chat, nombres, conocimientos enseñados o identificadores de cuenta."
+  "开启本地诊断后，霜蓝 AI 会在此设备上汇总匿名的理解结果和性能数据。诊断不会自动上传，也不包含对话内容、姓名、教学知识或账号标识。": {
+    "zh-Hant": "開啟本機診斷後，霜藍 AI 會在此裝置上彙總匿名的理解結果與效能資料。診斷不會自動上傳，也不包含對話內容、姓名、教學知識或帳號識別碼。",
+    "ko": "로컬 진단을 켜면 Sunland AI가 이 기기에서 익명의 이해 결과와 성능 데이터를 집계합니다. 진단 데이터는 자동으로 업로드되지 않으며 대화 내용, 이름, 가르친 지식 또는 계정 식별자를 포함하지 않습니다.",
+    "es": "Al activar los diagnósticos locales, Sunland AI agrega resultados de comprensión y datos de rendimiento anónimos en este dispositivo. No se suben automáticamente ni incluyen conversaciones, nombres, conocimientos enseñados ni identificadores de cuenta."
   },
   "默认关闭，仅保存在当前设备": {
     "zh-Hant": "預設關閉，僅儲存在當前裝置",
@@ -1544,10 +1539,10 @@
     "ko": "언제든지 또는 명확한 저장된 진단을 따로따로 켜십시오",
     "es": "Apágalo en cualquier momento o diagnósticos guardados claros por separado"
   },
-  "参与本地 Beta 诊断": {
-    "zh-Hant": "參與本地 Beta 診斷",
-    "ko": "로컬 Beta 진단",
-    "es": "Permitir el diagnóstico de Beta local"
+  "开启本地诊断": {
+    "zh-Hant": "開啟本機診斷",
+    "ko": "로컬 진단 켜기",
+    "es": "Activar los diagnósticos locales"
   },
   "默认关闭": {
     "zh-Hant": "預設關閉",
@@ -1694,10 +1689,10 @@
     "ko": "이름 *",
     "es": "Otros"
   },
-  "Sunland AI · Beta · v1.1 · 数据安全存储于云端": {
-    "zh-Hant": "Sunland AI · Beta · v1.1 · 資料安全儲存於雲端",
-    "ko": "Sunland AI · 베타 · v1.1 · 클라우드에서 안전하게 저장된 데이터",
-    "es": "Sunland AI · Beta · v1.1 · Datos almacenados de forma segura en la nube"
+  "霜蓝 AI · v1.1 · 数据安全存储于云端": {
+    "zh-Hant": "霜藍 AI · v1.1 · 資料安全儲存於雲端",
+    "ko": "Sunland AI · v1.1 · 클라우드에 안전하게 저장되는 데이터",
+    "es": "Sunland AI · v1.1 · Datos almacenados de forma segura en la nube"
   },
   "用户协议": {
     "zh-Hant": "使用者協議",
@@ -1849,20 +1844,20 @@
     "ko": "Sunland AI를 가르치는 지식은 명확했습니다. 내장 지식과 채팅 역사는 영향을받지 않았습니다.",
     "es": "El conocimiento que enseñaste a Sunland AI fue aclarado. El conocimiento incorporado y la historia del chat no fueron afectados."
   },
-  "开启后，只会在此设备保存匿名聚合数据，不会自动上传。确定参与本地 Beta 诊断吗？": {
-    "zh-Hant": "開啟後，只會在此裝置儲存匿名聚合資料，不會自動上傳。確定參與本地 Beta 診斷嗎？",
-    "ko": "익명 집계 데이터는 이 장치에 저장되며 자동으로 업로드되지 않습니다. 로컬 베타 진단 활성화?",
-    "es": "Sólo los datos agregados anónimos serán almacenados en este dispositivo y nunca subirá automáticamente. ¿Habilitar el diagnóstico de Beta local?"
+  "开启后，只会在此设备保存匿名聚合数据，不会自动上传。确定开启本地诊断吗？": {
+    "zh-Hant": "開啟後，只會在此裝置儲存匿名彙總資料，不會自動上傳。確定開啟本機診斷嗎？",
+    "ko": "이 기기에는 익명 집계 데이터만 저장되며 자동으로 업로드되지 않습니다. 로컬 진단을 켤까요?",
+    "es": "Solo se guardarán datos agregados anónimos en este dispositivo y no se subirán automáticamente. ¿Activar los diagnósticos locales?"
   },
   "导出内容只包含上方显示的匿名聚合数据。": {
     "zh-Hant": "匯出內容只包含上方顯示的匿名聚合資料。",
     "ko": "수출은 위에 표시된 익명 집계 데이터만 포함합니다.",
     "es": "La exportación contiene sólo los datos agregados anónimos mostrados anteriormente."
   },
-  "确定清除此设备上当前账号的本地 Beta 诊断数据吗？此操作不会删除聊天记录、姓名记忆或教学知识。": {
-    "zh-Hant": "確定清除此裝置上當前賬號的本地 Beta 診斷資料嗎？此操作不會刪除聊天記錄、姓名記憶或教學知識。",
-    "ko": "이 장치의 현재 계정에 대한 로컬 베타 진단을 취소? 이것은 채팅을 삭제하지 않습니다, 이름 기억, 또는 지식을 가르칩니다.",
-    "es": "¿Despejado el diagnóstico local Beta para la cuenta actual en este dispositivo? Esto no eliminará chats, memoria de nombre o conocimiento enseñado."
+  "确定清除此设备上当前账号的本地诊断数据吗？此操作不会删除聊天记录、姓名记忆或教学知识。": {
+    "zh-Hant": "確定清除此裝置上目前帳號的本機診斷資料嗎？此操作不會刪除聊天記錄、姓名記憶或教學知識。",
+    "ko": "이 기기에서 현재 계정의 로컬 진단 데이터를 삭제할까요? 대화 기록, 이름 기억 또는 가르친 지식은 삭제되지 않습니다.",
+    "es": "¿Borrar los diagnósticos locales de la cuenta actual en este dispositivo? No se borrarán las conversaciones, el nombre recordado ni los conocimientos enseñados."
   },
   "已开启 · 仅本地": {
     "zh-Hant": "已開啟 · 僅本地",
@@ -1894,10 +1889,10 @@
     "ko": "로그인 상태 확인.",
     "es": "Revisando el estado del registro."
   },
-  "已开启本地 Beta 诊断。当前不会自动上传任何数据。": {
-    "zh-Hant": "已開啟本地 Beta 診斷。當前不會自動上傳任何資料。",
-    "ko": "로컬 베타 진단 활성화. 데이터가 자동으로 업로드되지 않습니다.",
-    "es": "Diagnóstico local Beta habilitado. No se cargan datos automáticamente."
+  "已开启本地诊断。不会自动上传任何数据。": {
+    "zh-Hant": "已開啟本機診斷。不會自動上傳任何資料。",
+    "ko": "로컬 진단을 켰습니다. 데이터는 자동으로 업로드되지 않습니다.",
+    "es": "Diagnósticos locales activados. Los datos no se suben automáticamente."
   },
   "已停止本地诊断。之前保存的诊断数据仍保留，可使用“清除诊断数据”删除。": {
     "zh-Hant": "已停止本地診斷。之前儲存的診斷資料仍保留，可使用“清除診斷資料”刪除。",
@@ -2544,10 +2539,10 @@
     "ko": "Redefining 지능형 상호 작용",
     "es": "Redefinir la interacción inteligente"
   },
-  "Sunland AI · Beta — 重新定义智能交互": {
-    "zh-Hant": "Sunland AI · Beta — 重新定義智慧互動",
-    "ko": "Sunland AI · 베타 - Redefining 지능형 상호 작용",
-    "es": "Sunland AI · Beta — Redefinir la interacción inteligente"
+  "霜蓝 AI — 智能对话助手": {
+    "zh-Hant": "霜藍 AI — 智慧對話助理",
+    "ko": "Sunland AI — AI 대화 도우미",
+    "es": "Sunland AI — Asistente de chat con IA"
   },
   "深度集成先进大语言模型，为每位用户带来流畅、智能、有温度的对话体验": {
     "zh-Hant": "深度整合先進大語言模型，為每位使用者帶來流暢、智慧、有溫度的對話體驗",
@@ -2674,10 +2669,15 @@
     "ko": "다운로드",
     "es": "Descargar"
   },
-  "获取 Sunland AI · Beta": {
-    "zh-Hant": "獲取 Sunland AI · Beta",
-    "ko": "Sunland AI · 베타 받기",
-    "es": "Obtener Sunland AI · Beta"
+  "获取霜蓝 AI": {
+    "zh-Hant": "取得霜藍 AI",
+    "ko": "Sunland AI 받기",
+    "es": "Obtener Sunland AI"
+  },
+  "当然可以！当硅基智慧与碳基思维交织，未来的科技不再是冰冷的工具，而是懂你、伴你、成就你的伙伴。": {
+    "zh-Hant": "當然可以！當矽基智慧與碳基思維交織，未來的科技不再是冰冷的工具，而是懂你、伴你、成就你的夥伴。",
+    "ko": "물론이죠! 실리콘의 지능과 인간의 사고가 만날 때, 미래의 기술은 차가운 도구를 넘어 당신을 이해하고 함께하며 성장을 돕는 동반자가 됩니다.",
+    "es": "¡Claro! Cuando la inteligencia del silicio se une al pensamiento humano, la tecnología del futuro deja de ser una herramienta fría y se convierte en una compañera que te entiende, te acompaña y te ayuda a crecer."
   },
   "开启你的智能对话之旅": {
     "zh-Hant": "開啟你的智慧對話之旅",
@@ -2729,11 +2729,6 @@
     "ko": "안전 & 신뢰",
     "es": "Seguro"
   },
-  "公测免费": {
-    "zh-Hant": "公測免費",
-    "ko": "무료 베타",
-    "es": "Beta gratis"
-  },
   "持续更新": {
     "zh-Hant": "持續更新",
     "ko": "연속 업데이트",
@@ -2744,10 +2739,10 @@
     "ko": "서비스 약관",
     "es": "Términos de servicio"
   },
-  "Sunland AI · Beta 隐私政策": {
-    "zh-Hant": "Sunland AI · Beta 隱私政策",
-    "ko": "Sunland AI · 베타 개인 정보 보호 정책",
-    "es": "Sunland AI · Política de privacidad de Beta"
+  "霜蓝 AI 隐私政策": {
+    "zh-Hant": "霜藍 AI 隱私政策",
+    "ko": "Sunland AI 개인정보 처리방침",
+    "es": "Política de privacidad de Sunland AI"
   },
   "最后更新：2026-07-25": {
     "zh-Hant": "最後更新：2026-07-25",
@@ -2839,20 +2834,20 @@
     "ko": "일부 데이터는 서비스 성능을 분석하거나 최적화하는 데 사용될 수 있습니다.",
     "es": "Algunos datos pueden utilizarse para analizar o optimizar el rendimiento del servicio."
   },
-  "三、本地 Beta 诊断": {
-    "zh-Hant": "三、本地 Beta 診斷",
-    "ko": "3. 국부적으로 베타 진단",
-    "es": "3. Diagnósticos locales de beta"
+  "三、本地诊断": {
+    "zh-Hant": "三、本機診斷",
+    "ko": "3. 로컬 진단",
+    "es": "3. Diagnósticos locales"
   },
-  "Sunland AI · Beta 的本地诊断默认关闭。只有在您主动开启后，才会在当前设备保存匿名的理解结果与性能分桶等聚合数据。": {
-    "zh-Hant": "Sunland AI · Beta 的本地診斷預設關閉。只有在您主動開啟後，才會在當前裝置儲存匿名的理解結果與效能分桶等聚合資料。",
+  "霜蓝 AI 的本地诊断默认关闭。只有在您主动开启后，才会在当前设备保存匿名的理解结果与性能分桶等聚合数据。": {
+    "zh-Hant": "霜藍 AI 的本機診斷預設關閉。只有在您主動開啟後，才會在目前裝置儲存匿名的理解結果與效能分組等彙總資料。",
     "ko": "로컬 진단은 기본적으로 꺼집니다. 익명 집계 데이터, 이해 결과 및 성능 버킷과 같은, 당신이 그것을 활성화 한 후이 장치에 저장됩니다.",
     "es": "Los diagnósticos locales están apagados por defecto. Los datos agregados anónimos, como la comprensión de los resultados y los cubos de rendimiento, se almacenan en este dispositivo sólo después de habilitarlo."
   },
-  "本地 Beta 诊断不会自动上传，不包含聊天内容、姓名、用户教学知识或账号标识。您可以在设置页查看、导出或清除这些数据，也可以随时关闭诊断。": {
-    "zh-Hant": "本地 Beta 診斷不會自動上傳，不包含聊天內容、姓名、使用者教學知識或賬號標識。您可以在設定頁檢視、匯出或清除這些資料，也可以隨時關閉診斷。",
-    "ko": "로컬 베타 진단은 자동으로 업로드되지 않으며 채팅 내용, 이름, 사용자 권한, 계정 식별자를 포함하지 않습니다. 당신은 볼 수 있습니다, 수출, 명확, 또는 설정에서 비활성화.",
-    "es": "Los diagnósticos locales de Beta nunca se suben automáticamente y no contienen contenido de chat, nombres, conocimiento de usuario o identificadores de cuenta. Puede ver, exportar, aclarar o deshabilitarlos en Ajustes."
+  "本地诊断不会自动上传，不包含聊天内容、姓名、用户教学知识或账号标识。您可以在设置页查看、导出或清除这些数据，也可以随时关闭诊断。": {
+    "zh-Hant": "本機診斷不會自動上傳，不包含聊天內容、姓名、使用者教學知識或帳號識別碼。您可以在設定頁檢視、匯出或清除這些資料，也可以隨時關閉診斷。",
+    "ko": "로컬 진단 데이터는 자동으로 업로드되지 않으며 대화 내용, 이름, 사용자가 가르친 지식 또는 계정 식별자를 포함하지 않습니다. 설정에서 데이터를 확인하거나 내보내거나 삭제할 수 있으며 언제든 진단을 끌 수 있습니다.",
+    "es": "Los diagnósticos locales no se suben automáticamente ni incluyen conversaciones, nombres, conocimientos enseñados por el usuario ni identificadores de cuenta. Puede ver, exportar o borrar estos datos en Ajustes y desactivar los diagnósticos en cualquier momento."
   },
   "关闭诊断不会自动删除此前保存的本地聚合数据；如需删除，请在设置页另行使用“清除本地诊断数据”。本地数据仍可能被同源脚本或能够访问该设备存储的人读取。": {
     "zh-Hant": "關閉診斷不會自動刪除此前儲存的本地聚合資料；如需刪除，請在設定頁另行使用“清除本地診斷資料”。本地資料仍可能被同源指令碼或能夠訪問該裝置儲存的人讀取。",
@@ -3009,15 +3004,15 @@
     "ko": "이 정책에 동의하지 않으면 서비스를 사용하지 마십시오.",
     "es": "Si no está de acuerdo con esta política, deje de usar el servicio."
   },
-  "Sunland AI · Beta 许可协议": {
-    "zh-Hant": "Sunland AI · Beta 許可協議",
-    "ko": "Sunland AI · Beta 서비스 약관",
-    "es": "Sunland AI · Beta Condiciones de servicio"
+  "霜蓝 AI 许可协议": {
+    "zh-Hant": "霜藍 AI 許可協議",
+    "ko": "Sunland AI 서비스 약관",
+    "es": "Condiciones del servicio de Sunland AI"
   },
-  "Sunland AI · Beta 用户服务协议": {
-    "zh-Hant": "Sunland AI · Beta 使用者服務協議",
-    "ko": "Sunland AI · Beta 서비스 약관",
-    "es": "Sunland AI · Beta Condiciones de servicio"
+  "霜蓝 AI 用户服务协议": {
+    "zh-Hant": "霜藍 AI 使用者服務協議",
+    "ko": "Sunland AI 서비스 약관",
+    "es": "Condiciones del servicio de Sunland AI"
   },
   "最后更新：2026-04-28": {
     "zh-Hant": "最後更新：2026-04-28",
@@ -3034,10 +3029,10 @@
     "ko": "1. 서비스 소개",
     "es": "1. Sobre el Servicio"
   },
-  "Sunland AI · Beta（以下简称“本服务”）为基于第三方人工智能模型（如 DeepSeek）提供的智能对话与辅助工具服务。本服务仅作为技术工具，不对生成内容的准确性、完整性或适用性作任何保证。": {
-    "zh-Hant": "Sunland AI · Beta（以下簡稱“本服務”）為基於第三方人工智慧模型（如 DeepSeek）提供的智慧對話與輔助工具服務。本服務僅作為技術工具，不對生成內容的準確性、完整性或適用性作任何保證。",
-    "ko": "Sunland AI · Beta (서비스\")는 DeepSeek와 같은 타사 AI 모델에 의해 구동되는 지능형 대화 및 지원 도구를 제공합니다. 이 서비스는 기술 도구이며 생성 된 콘텐츠의 정확성, 완전성, 또는 적합성을 보장하지 않습니다.",
-    "es": "Sunland AI · Beta (el “Servicio”) ofrece herramientas inteligentes de conversación y asistencia propulsadas por modelos de IA de terceros como DeepSeek. El Servicio es una herramienta técnica y no garantiza la exactitud, integridad o idoneidad del contenido generado."
+  "霜蓝 AI（以下简称“本服务”）提供智能对话与辅助工具，部分功能使用第三方人工智能模型（如 DeepSeek）。本服务仅作为技术工具，不对生成内容的准确性、完整性或适用性作任何保证。": {
+    "zh-Hant": "霜藍 AI（以下簡稱「本服務」）提供智慧對話與輔助工具，部分功能使用第三方人工智慧模型（如 DeepSeek）。本服務僅作為技術工具，不對生成內容的準確性、完整性或適用性作任何保證。",
+    "ko": "Sunland AI(이하 ‘서비스’)는 AI 대화 및 지원 도구를 제공하며, 일부 기능에는 DeepSeek와 같은 타사 AI 모델을 사용합니다. 이 서비스는 기술 도구이며 생성된 콘텐츠의 정확성, 완전성 또는 적합성을 보장하지 않습니다.",
+    "es": "Sunland AI (el «Servicio») ofrece herramientas de conversación y asistencia con IA. Algunas funciones usan modelos de IA de terceros como DeepSeek. El Servicio es una herramienta técnica y no garantiza la exactitud, integridad ni idoneidad del contenido generado."
   },
   "二、账户与使用": {
     "zh-Hant": "二、賬戶與使用",
@@ -3577,10 +3572,6 @@
   "搜索历史对话": {
     "es": "Buscar en el historial",
     "ko": "대화 기록 검색"
-  },
-  "下载公测版": {
-    "es": "Descargar beta",
-    "ko": "베타 다운로드"
   },
   "升级 Pro": {
     "es": "Actualizar a Pro",
@@ -4215,10 +4206,6 @@
   "安全可信": {
     "es": "Seguro y de confianza",
     "ko": "안전하고 신뢰할 수 있는"
-  },
-  "公测免费": {
-    "es": "Beta gratuita",
-    "ko": "무료 베타"
   },
   "持续更新": {
     "es": "Actualizaciones continuas",
