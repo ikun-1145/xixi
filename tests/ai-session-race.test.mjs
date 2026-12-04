@@ -39,6 +39,7 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
     navigator: { onLine: true }, setTimeout: () => 0,
     restoreLoginPromise: null, restoreLoginPromiseVersion: 0,
     stopProActivationPolling: null, deletedConversationIds: new Set(), deletingConversationIds: new Set(),
+    stoppedFurryReplies: new Map(),
     history: [{ role: 'system' }], conversations: [], currentId: null, currentProfile: null,
     pendingFiles: [], composerDrafts: new Map(), composerScope: null,
     syncTimer: null, chatRenderVersion: 0, accountBanned: false,

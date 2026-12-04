@@ -217,7 +217,7 @@ test('a completed code block is highlighted when the asynchronous library loads'
 
 test('all dynamic AI and history Markdown paths use the shared renderer', () => {
   assert.doesNotMatch(aiApp, /marked\.parse/);
-  assert.match(aiApp, /renderHistory\.filter\(message => message\.role !== "system"\)[\s\S]*?addMessage\(m\.content/);
+  assert.match(aiApp, /visibleHistory\.filter\(message => message\.role !== "system"\)[\s\S]*?addMessage\(m\.content/);
   assert.match(aiApp, /renderRequestMarkdown\(requestContext, requestContext\.bubble, text/);
   assert.match(aiApp, /renderSafeMarkdown\(view\.content, reasoningContent\)/);
   assert.match(aiApp, /renderSafeMarkdown\(contentTarget, fullText, [^\n]*streaming: true/);
