@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
+import { classifyAiResponseError } from '../ai/ai-request-errors.js';
 
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 const app = read('../ai/app.js');
@@ -38,13 +39,13 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
   const noop = () => {};
   const deps = {
     sessionGeneration: 0, window: { _isMobile: mobile }, document: dom.window.document,
-    locationSupported: () => Boolean(position),
+    locationSupported: () => Boolean(position), isTemporaryChat: () => false,
     locateDevice: async (_precision, {onStatus}) => { onStatus('locating'); return position; },
     authenticatedFetch: async (_, init) => { submissions.push(JSON.parse(init.body)); },
     uiText: x => x, isRequestVisible: () => visible, showToast: x => notices.push(x),
     newHistoryOperationId: () => 'request-7', setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout: noop,
     stopRequest: noop, localStorage: { getItem: () => 'mock-token' },
-    renderRequestError: (_, text) => errors.push(text), goToLogin: noop,
+    renderRequestError: (_, text) => errors.push(text), goToLogin: noop, classifyAiResponseError,
     buildFurryEventModelHistory: x => x, buildVisionMessages: x => x,
     DEEPSEEK_VISION_MODEL: 'vision',
     apiFetch: async (...args) => { requests.push(args); return response; },
@@ -109,7 +110,8 @@ test('device location posts only the matching one-time request and stays outside
   const running = h.run();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.requests[0][0].client_location_v1, true);
-  assert.equal(h.requests[0][0].auto_web_search_v1, true);
+  assert.equal(h.requests[0][0].auto_web_search_v1, undefined);
+  assert.equal(h.requests[0][0].web_search, false);
   assert.deepEqual(h.submissions, [{requestId:call.requestId, conversationId:call.conversationId, callId:call.callId, result:position}]);
   for (const frame of [{...call, type:'client_location_result', status:'success'}, answer]) {
     streamController.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));

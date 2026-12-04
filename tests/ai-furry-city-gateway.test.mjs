@@ -62,7 +62,7 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
   let overrideResponse;
   const errors = [];
   const run = vm.runInNewContext(`${requestSource}\nrunDeepSeekRequest`, {
-    window, chatInner, setTimeout, clearTimeout, TextDecoder, locationSupported: () => false,
+    window, chatInner, setTimeout, clearTimeout, TextDecoder, locationSupported: () => false, isTemporaryChat: () => false,
     localStorage: {getItem: () => 'fixture-session'},
     newHistoryOperationId: () => `city-fixture-${++requestNumber}`,
     buildFurryEventModelHistory, getLatestFurryEventCard, createFurryEventCardMessage, appendFurryEventMessage,
@@ -97,7 +97,7 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
       if (!interrupted) assert.fail(message);
       errors.push([message, options.preserveResponse]);
     }, uiText: text => text,
-    console: {error: error => { throw error; }},
+    console: {error: (_label, error) => { throw error; }},
   });
   if (mocked) {
     history.push({role:'user', content:'广州最近有什么兽聚？'});
@@ -172,11 +172,11 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
     }
     if (id === null) {
       assert.equal(card.furryEvents.length, 0);
-      assert.match(history.at(-1).content, city === '京都' ? /记录不足以确认/ : /没有找到相关兽聚活动/);
+      assert.match(history.at(-1).content, city === '京都' ? /记录不足以确认/ : /FCC 未找到匹配活动/);
     } else {
       assert.equal(card.furryEvents[0].id, `fcc:${id}`);
       assert.ok(chatInner.lastElementChild.textContent.includes(`${city}夹具活动 ${id}`));
-      assert.equal(history.at(-1).content, '相关兽聚活动');
+      assert.match(history.at(-1).content, /FCC 找到 \d+ 场匹配活动，本页展示 1 场/);
     }
   }
   const previousCard = chatInner.lastElementChild;
@@ -232,7 +232,7 @@ test('RPC-exported FCC records survive Gateway pagination and revoke on city cha
     card = frames.find(frame => frame.type === 'furry_event_result' && frame.status !== 'searching') ?? card;
     return frames.map(frame => frame.choices?.[0]?.delta?.content ?? '').join('');
   };
-  assert.equal(turn('广州近期有什么兽聚？'), '未找到匹配活动');
+  assert.equal(turn('广州近期有什么兽聚？'), '星回启元');
   assert.equal(turn('未来三个月广州有哪些兽聚？'), '星回启元');
   const firstPage = card.eventReference;
   assert.equal(turn('还有吗？'), '万圣奇夜·东方幻园');
