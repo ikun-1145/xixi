@@ -3912,6 +3912,38 @@ function updateWebSearchStatus(requestContext, status) {
   requestContext.bubble.appendChild(label);
 }
 
+function acceptServerTurn(requestContext) {
+  const { turn } = requestContext;
+  turn.accepted = true;
+  if (turn.draft) {
+    try { persistTurnDraft(requestContext, null); }
+    catch (error) { logHistoryFailure("turn-draft-cleanup", error); }
+  }
+}
+
+async function confirmServerTurnFromHistory(requestContext) {
+  const { turn, userId } = requestContext;
+  const isCurrent = () => requestContext.sessionGeneration === sessionGeneration && getCurrentUserId() === userId;
+  if (!turn?.draft || !isCurrent()) return false;
+  try {
+    const sync = getHistorySync(userId);
+    return await sync.enqueue(async () => {
+      const hasMessage = () => {
+        const record = sync.state.incoming[turn.wire.id] ?? sync.state.bases[turn.wire.id];
+        return record?.authority && historyHasTurnMessage(record, turn.wire.message_id);
+      };
+      if (!isCurrent() || !sync.isCurrent()) return false;
+      if (!hasMessage()) await sync.pullDeltas({ deferPersist: true });
+      if (!isCurrent() || !sync.isCurrent() || !hasMessage()) return false;
+      acceptServerTurn(requestContext);
+      return true;
+    });
+  } catch (error) {
+    if (isCurrent()) logHistoryFailure("turn-confirmation", error);
+    return false;
+  }
+}
+
 async function runDeepSeekRequest(requestContext) {
   let fullText = "";
   let reasoning = "";
@@ -3981,6 +4013,7 @@ async function runDeepSeekRequest(requestContext) {
     }, requestContext.nativeFurry || locationCapable ? 140000 : 40000);
     let consentPanel;
     let eventSummary;
+    let checkReceiptOnExit = false;
     const furryCalls = new Set();
 
     try {
@@ -4000,6 +4033,7 @@ async function runDeepSeekRequest(requestContext) {
         images: requestContext.visionImages,
         prompt: requestContext.visionPrompt,
       });
+      checkReceiptOnExit = Boolean(serverTurn?.draft);
       const res = await apiFetch({
         model: requestContext.visionImages?.length
           ? DEEPSEEK_VISION_MODEL
@@ -4031,11 +4065,7 @@ async function runDeepSeekRequest(requestContext) {
       if (abortMissingTarget(requestContext)) return;
 
       if (serverTurn && res.headers.get("x-conversation-turn") === quotaRequestId) {
-        serverTurn.accepted = true;
-        if (serverTurn.draft) {
-          try { persistTurnDraft(requestContext, null); }
-          catch (error) { logHistoryFailure("turn-draft-cleanup", error); }
-        }
+        acceptServerTurn(requestContext);
       }
 
       if (!res.ok) {
@@ -4051,7 +4081,11 @@ async function runDeepSeekRequest(requestContext) {
         return;
       }
 
-      if (serverTurn && !serverTurn.accepted) throw new Error("TURN_NOT_ACKNOWLEDGED");
+      if (serverTurn && !serverTurn.accepted) {
+        checkReceiptOnExit = false;
+        if (!await confirmServerTurnFromHistory(requestContext)) throw new Error("TURN_NOT_ACKNOWLEDGED");
+        if (abortMissingTarget(requestContext)) return;
+      }
 
       // Moderation/legacy gateways may return a non-streamed chat completion.
       // Feed its text through the same rendering/history path, without a new request.
@@ -4340,6 +4374,9 @@ async function runDeepSeekRequest(requestContext) {
       clearTimeout(hardTimeoutId);
       consentPanel?.remove();
       updateWebSearchStatus(requestContext, "answering");
+      if (checkReceiptOnExit && !serverTurn.accepted) {
+        await confirmServerTurnFromHistory(requestContext);
+      }
     }
   }
 }

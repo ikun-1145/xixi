@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { classifyAiResponseError } from '../ai/ai-request-errors.js';
+import { historyHasTurnMessage } from '../ai/conversation-turn.js';
 
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 const app = read('../ai/app.js');
 const html = read('../ai.html');
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
 const statusSource = section('function updateWebSearchStatus(', 'async function runDeepSeekRequest(');
-const renderFurrySource = section('function renderRequestFurryCard(', 'function memoryStatusLink(');
+const renderFurrySource = section('function renderRequestFurryCard(', 'function addMessage(');
 const runSource = section('async function runDeepSeekRequest(', 'const lastRealSendByConversation');
 const buttonSource = section('function updateWebSearchButton()', 'function updateDeepButton()');
 
@@ -25,10 +26,23 @@ function buttonHarness() {
   return { ...create(dom.window.document, dom.window, x => x, capability), capability, dom };
 }
 
-function requestHarness({ enabled = true, response, visible = true, cancel = false, deep = false, turn, mobile = false, position } = {}) {
+function requestHarness({ enabled = true, response, visible = true, cancel = false, deep = false, turn, mobile = false, position, cloudTurn } = {}) {
   const dom = new JSDOM('<div id="bubble"></div>');
   const requests = [], messages = [], statuses = [], notices = [], errors = [], usage = [], labels = [], timers = [], drafts = [];
   const submissions = [];
+  const completedReplies = [];
+  let currentUserId = 'user-a';
+  let historyReads = 0;
+  const historySync = {
+    state: { incoming: {}, bases: {} },
+    isCurrent: () => true,
+    enqueue: async action => action(),
+    pullDeltas: async () => {
+      historyReads++;
+      const record = await cloudTurn;
+      if (record) historySync.state.incoming[turn.wire.id] = record;
+    },
+  };
   const context = {
     webSearch: enabled, model: 'deepseek-v4-flash', deep,
     sessionGeneration: 0, userId: 'user-a', conversationId: 7, history: [{ role: 'user', content: '原始问题' }],
@@ -51,20 +65,21 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
     buildFurryEventModelHistory: x => x, buildVisionMessages: x => x,
     DEEPSEEK_VISION_MODEL: 'vision',
     apiFetch: async (...args) => { requests.push(args); return response; },
-    observeTraceResponse: () => 'trace', getCurrentUserId: () => 'user-a',
+    observeTraceResponse: () => 'trace', getCurrentUserId: () => currentUserId,
     getVerifiedToken: () => 'verified-app-token',
     persistTurnDraft: (_context, value) => drafts.push(value),
     parseRemaining: x => x === null ? null : Number(x), usageDate: () => '2026-10-19',
     renderRemaining: x => usage.push(x), refreshChatUsage: noop,
-    abortMissingTarget: () => context.controller.signal.aborted,
+    abortMissingTarget: () => context.controller.signal.aborted || currentUserId !== context.userId,
     currentId: 7, showLimitModal: noop,
-    requestCoordinator: { canWrite: () => !context.controller.signal.aborted },
+    requestCoordinator: { canWrite: () => !context.controller.signal.aborted && currentUserId === context.userId },
     ensureReasoningDisclosure: noop, ensureAssistantContent: x => x,
     renderSafeMarkdown: (target, text) => { target.textContent = text; },
-    isNearBottom: () => false, chat: {}, getHistorySync: noop,
+    isNearBottom: () => false, chat: {}, getHistorySync: () => historySync,
+    historyHasTurnMessage, logHistoryFailure: noop,
     createAssistantHistoryMessage: (content, reasoning) => ({ role: 'assistant', content, reasoning }),
     appendRequestMessage: (_, message) => { messages.push(message); return true; },
-    renderCompletedDeepSeekResponse: noop, scheduleRequestTitle: noop, scheduleManagedTitle: noop,
+    renderCompletedDeepSeekResponse: (_, content) => completedReplies.push(content), scheduleRequestTitle: noop, scheduleManagedTitle: noop,
     addRegenerateButton: noop, decorateVisibleCodeBlocks: noop, saveConversations: noop,
     console: { error: (...args) => errors.push(args), warn: noop }, TextDecoder, Response,
   };
@@ -81,6 +96,8 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
   return {
     run: () => run(context), setVisible: value => { visible = value; },
     context, requests, messages, statuses, notices, errors, usage, labels, timers, drafts, submissions, dom,
+    completedReplies, historyReads: () => historyReads,
+    switchAccount: () => { currentUserId = 'user-b'; },
   };
 }
 
@@ -342,6 +359,51 @@ test('authoritative request sends only new model input, pins the owner, and neve
   assert.deepEqual(h.messages, []);
   assert.deepEqual(h.drafts, [null]);
   assert.equal(turn.accepted, true);
+  assert.equal(h.historyReads(), 0);
+});
+
+test('memory SSE without an acknowledgement continues when cloud history confirms the exact user message', async () => {
+  const turn = makeServerTurn();
+  const event = { type: 'memory_updated', status: 'updated' };
+  const h = requestHarness({ turn, response: streamResponse([event, answer, '[DONE]'], true),
+    cloudTurn: { authority: true, history: [{ id: turn.wire.message_id, role: 'user' }] } });
+  await h.run();
+  assert.equal(h.historyReads(), 1);
+  assert.equal(turn.accepted, true);
+  assert.deepEqual(h.drafts, [null]);
+  assert.equal(h.context.memoryStatus, 'updated');
+  assert.deepEqual(h.completedReplies, ['正常回复']);
+  assert.deepEqual(h.errors, []);
+  assert.equal(h.requests.length, 1);
+});
+
+test('a lost chat response clears the draft only when cloud history confirms that turn', async () => {
+  for (const persisted of [true, false]) {
+    const turn = makeServerTurn();
+    const h = requestHarness({ turn, response: null, cloudTurn: { authority: true,
+      history: [{ id: persisted ? turn.wire.message_id : 'different-user-message', role: 'user' }] } });
+    await h.run();
+    assert.equal(h.historyReads(), 1);
+    assert.equal(Boolean(turn.accepted), persisted);
+    assert.deepEqual(h.drafts, persisted ? [null] : []);
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test('changing accounts during receipt confirmation leaves the old draft and stream untouched', async () => {
+  const turn = makeServerTurn();
+  const { promise, resolve } = Promise.withResolvers();
+  const h = requestHarness({ turn, cloudTurn: promise, response: streamResponse([answer, '[DONE]']) });
+  const request = h.run();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.historyReads(), 1);
+  h.switchAccount();
+  resolve({ authority: true, history: [{ id: turn.wire.message_id, role: 'user' }] });
+  await request;
+  assert.equal(turn.accepted, undefined);
+  assert.deepEqual(h.drafts, []);
+  assert.deepEqual(h.completedReplies, []);
+  assert.deepEqual(h.errors, []);
 });
 
 test('authoritative stale, busy, and duplicate responses never auto-retry or discard the draft', async () => {
