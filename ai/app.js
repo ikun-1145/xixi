@@ -4,47 +4,9 @@ function uiText(text) {
     : text;
 }
 
-// ===== PWA Service Worker 注册 + 更新检测 =====
+// ===== PWA Service Worker 注册 =====
 if ('serviceWorker' in navigator && location.protocol === 'https:' && location.hostname !== '127.0.0.1') {
-  navigator.serviceWorker.register('/sw.js')
-    .then(reg => {
-
-      // ⭐ 强制定期检查更新（解决不触发问题）
-      setInterval(() => {
-        reg.update();
-      }, 60 * 1000);
-
-      // ⭐ 监听更新
-      reg.onupdatefound = () => {
-        const newWorker = reg.installing;
-        if (!newWorker) return;
-
-        newWorker.onstatechange = () => {
-          if (newWorker.state === 'installed') {
-
-            // 有旧版本在控制（说明是更新）
-            if (navigator.serviceWorker.controller) {
-
-              // ⭐ 如果已经进入 waiting
-              if (reg.waiting) {
-                showUpdateTip();
-
-                // ⭐ 直接激活新版本
-                reg.waiting.postMessage({ type: "SKIP_WAITING" });
-              }
-            }
-          }
-        };
-      };
-
-      // ⭐ 当新SW接管后自动刷新
-      let hadController = !!navigator.serviceWorker.controller;
-navigator.serviceWorker.addEventListener("controllerchange", () => {
-  if (hadController) location.reload();
-  hadController = true;
-});
-
-    })
+  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
     .catch(err => {
       console.warn('SW 注册失败:', err);
     });
@@ -58,36 +20,6 @@ function createUiIcon(name, className = "") {
   return icon;
 }
 
-function showUpdateTip() {
-  const box = document.createElement("div");
-
-  box.innerHTML = `
-    <div style="
-      position:fixed;
-      bottom:160px;
-      left:50%;
-      transform:translateX(-50%);
-      background:linear-gradient(135deg,#22d3ee,#67e8f9);
-      color:#00323a;
-      padding:10px 16px;
-      border-radius:14px;
-      font-size:13px;
-      z-index:9999;
-      box-shadow:0 10px 30px rgba(0,0,0,0.25);
-      cursor:pointer;
-      animation: fadeInBubble .25s ease;
-    ">
-      <span class="ui-svg-icon icon-refresh" aria-hidden="true" style="margin-right:6px;"></span>正在更新…
-    </div>
-  `;
-
-  document.body.appendChild(box);
-
-  // ⭐ 自动刷新（更像原生App）
-  setTimeout(() => {
-    location.reload();
-  }, 1200);
-}
 // ===== iOS 非 Safari 引导（高级版）=====
 const isIOSDevice = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const ua = navigator.userAgent.toLowerCase();

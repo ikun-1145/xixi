@@ -33,6 +33,7 @@ jobs:
         run: |
           node --check ai/app.js
           node --check ai/ai-request-errors.js
+          npm run version:ai-assets -- --check
 
       - name: Run public web tests (private Worker suite runs separately)
         run: npm run test:public

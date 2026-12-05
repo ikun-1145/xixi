@@ -317,7 +317,7 @@ test('six-language catalog translates all search UI labels and cache version is 
   }
   dom.window.SiteI18n.setLanguage('zh', { persist: false });
   for (const label of labels) assert.equal(dom.window.SiteI18n.translate(label), label);
-  assert.match(html, /site-i18n\.js\?v=\d{8}-[a-z-]+/);
+  assert.match(html, /site-i18n\.js\?v=[a-f0-9]{16}"/);
   assert.match(html, /id="webSearchBtn"[^>]*aria-pressed="false"/);
   dom.window.close();
 });
