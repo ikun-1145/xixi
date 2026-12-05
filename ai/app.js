@@ -857,12 +857,12 @@ import {
   restoreLocalConversationState,
 } from './conversation-recovery.js';
 import { renderSafeMarkdown } from './safe-markdown.js?v=20261203-markdown-2';
-import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId } from './history-sync.js?v=20261201-authoritative-history';
+import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId } from './history-sync.js?v=20261205-cloud-cache-quota';
 import {
   conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
   withStoppedFurryReplies,
 } from './conversation-turn.js?v=20261204-fcc-cards-2';
-import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261205-turn-draft';
+import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261205-cloud-cache-quota';
 import {
   clearChatErrorNotices,
   showChatErrorNotice,
@@ -2554,7 +2554,8 @@ window.addEventListener("storage", event => {
 window.addEventListener("online", () => {
   const userId = getCurrentUserId();
   if (userId) {
-    getHistorySync(userId).resetDeltaRetries();
+    try { getHistorySync(userId).resetDeltaRetries(); }
+    catch (error) { logHistoryFailure("retry-state", error); }
     void startAccountBanRealtime(userId);
   }
   resetHistoryRetry();
@@ -2768,7 +2769,7 @@ async function syncFromCloudForUser(userId) {
   try {
     sync = getHistorySync(userId);
     const vault = getHistoryVault(userId);
-    const apply = () => sync.enqueue(() => {
+    const apply = () => {
       const current = conversations.find(row => row.id === currentId);
       const old = JSON.stringify(current);
       const busy = new Set(conversations.filter(record => requestCoordinator.activeForConversation(record.id))
@@ -2782,7 +2783,7 @@ async function syncFromCloudForUser(userId) {
         const branchRestores = restored ? Object.fromEntries(Object.entries(vault.snapshot.branchRestores || {})
           .filter(([, command]) => command.target_id !== restored.id)) : undefined;
         vault.update({ records: next, currentId: isTemporaryChat(selected?.id) ? null : selected?.id ?? null, sync: state,
-          ...(restored ? { branchSelection: null, branchRestores } : {}) });
+          ...(restored ? { branchSelection: null, branchRestores } : {}) }, {cloudCache: true});
         conversations = [...temporary, ...next];
         currentId = selected?.id ?? null;
         renderChatList();
@@ -2792,12 +2793,14 @@ async function syncFromCloudForUser(userId) {
           loadChat(selected.id, { preserveSidebar: true, preserveScroll: current?.id === selected.id });
         }
       });
-    });
+    };
     let failure;
     // A failed pull should not prevent uploading previously staged operations.
-    try { await sync.enqueue(() => sync.pullDeltas()); }
-    catch (error) { failure = error; }
-    await apply();
+    await sync.enqueue(async () => {
+      try { await sync.pullDeltas({deferPersist: true}); }
+      catch (error) { failure = error; }
+      if (sync.isCurrent()) apply();
+    });
     if (!sync.isCurrent()) return;
     try { await sync.enqueue(() => deliverManagedDeletes(sync)); }
     catch (error) { failure ||= error; }
@@ -2808,7 +2811,7 @@ async function syncFromCloudForUser(userId) {
     } catch (error) {
       failure ||= error;
     }
-    await apply();
+    await sync.enqueue(apply);
     if (!sync.isCurrent()) return;
     await retryDeletedContexts(sync);
     if (failure) throw failure;
@@ -3040,7 +3043,10 @@ function createNewChat(event, temporary = false) {
   chatInner.innerHTML = "";
   isLoadingHistory = false;
   animateEmptyChat();
-  saveConversations();
+  try { saveConversations(); }
+  catch (error) {
+    if (error?.name !== "QuotaExceededError" || newChat.provider !== "deepseek") throw error;
+  }
   renderChatList();
   updateRequestUiState();
   updateModelUI();

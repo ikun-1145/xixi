@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HistoryVault, vaultPrefix, storedHistoryAttachments } from '../ai/history-vault.js';
+import { HistorySync } from '../ai/history-sync.js';
+import { conversationTurn } from '../ai/conversation-turn.js';
 import { buildVisionMessages } from '../ai/multimodal.js';
 
 const record = text => ({ id: 'same', userId: 'a', provider: 'deepseek', title: '原始', history: [
@@ -145,4 +147,39 @@ test('when even compressed history cannot be written, turn drafts recover in the
   const afterAck = new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab });
   assert.equal(afterAck.getTurnDraft('same'), null);
   assert.equal(shared.getItem(older.key), original);
+});
+
+test('a full cache can apply the current cloud parent without treating local edits as persisted', async () => {
+  const shared = storage();
+  const tab = storage();
+  const vault = new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab });
+  const local = {...record('old'), history: []};
+  vault.update({ records: [local] });
+  const original = shared.getItem(vault.key);
+  const remote = {...record('canonical'), authority: true, history_revision: '153'};
+  const write = shared.setItem;
+  shared.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+  const restore = async (activeVault) => {
+    const sync = new HistorySync({userId: 'a', storage: activeVault.syncStorage(),
+      isCurrent: () => true,
+      rpc: () => assert.fail('a pull must not write to the server'),
+      read: async cursor => {
+        assert.equal(cursor, '0');
+        return {data: {cursor: '153', records: [remote], deleted: []}};
+      }});
+    await sync.pullDeltas({deferPersist: true});
+    sync.reconcileDeltas(activeVault.snapshot.records, () => false,
+      (records, state) => activeVault.update({records, sync: state}, {cloudCache: true}));
+    assert.equal(conversationTurn(activeVault.snapshot.records[0], { id: 'request-id',
+      message: {content: 'continue'} }).wire.parent_id, 'm2');
+  };
+  await restore(vault);
+  assert.equal(shared.getItem(vault.key), original);
+  assert.throws(() => vault.update({sync: vault.snapshot.sync}), {name: 'QuotaExceededError'});
+  const reopened = new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab });
+  assert.deepEqual(reopened.snapshot.records, [local]);
+  await restore(reopened);
+  shared.setItem = write;
+  reopened.update({records: reopened.snapshot.records});
+  assert.deepEqual(new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab }).snapshot.records, [remote]);
 });

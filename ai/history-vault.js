@@ -80,12 +80,20 @@ export class HistoryVault {
     validateRecords(value.records, this.owner);
     return value;
   }
-  update(changes) {
-    if (Object.entries(changes).every(([key, value]) => JSON.stringify(value) === JSON.stringify(this.snapshot[key]))) return;
+  update(changes, {cloudCache = false} = {}) {
+    if (!this.cloudCachePending && Object.entries(changes)
+      .every(([key, value]) => JSON.stringify(value) === JSON.stringify(this.snapshot[key]))) return;
     const next = {...copy(this.snapshot), ...copy(changes), revision: this.snapshot.revision + 1};
     validateRecords(next.records, this.owner);
-    // Commit the entire snapshot before mutating in-memory state.
-    this.write(JSON.stringify(next)); this.snapshot = next;
+    try { this.write(JSON.stringify(next)); }
+    catch (error) {
+      if (!cloudCache || error?.name !== 'QuotaExceededError') throw error;
+      this.snapshot = next;
+      this.cloudCachePending = true;
+      return;
+    }
+    this.snapshot = next;
+    this.cloudCachePending = false;
     try { this.tabStorage.setItem(this.pointer, this.key); }
     catch { /* The durable branch remains available. */ }
     try { this.storage.setItem(this.latest, this.key); }
