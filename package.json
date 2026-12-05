@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "version:ai-assets": "node scripts/version-ai-assets.mjs",
     "test": "node scripts/test-web.mjs public",
     "test:public": "node scripts/test-web.mjs public",
     "test:private-worker": "node scripts/test-web.mjs private-worker"

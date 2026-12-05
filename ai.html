@@ -3,12 +3,60 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
-<script defer src="p/js/site-i18n-extra.js?v=20261204-stable"></script>
-<script defer src="p/js/site-i18n.js?v=20261205-context"></script>
+<!-- ai-assets:begin -->
+<script type="importmap">
+{
+  "imports": {
+    "/ai/achievement-reminders.js": "/ai/achievement-reminders.js?v=89c16b9018b07d37",
+    "/ai/achievements-client.js": "/ai/achievements-client.js?v=7b0079532c7a4f8b",
+    "/ai/achievements-copy.js": "/ai/achievements-copy.js?v=6359699d7eb7acfc",
+    "/ai/ai-request-errors.js?v=20261205-context": "/ai/ai-request-errors.js?v=48231cae13f1a3c9",
+    "/ai/announcement-client.js": "/ai/announcement-client.js?v=4fe269db015af25f",
+    "/ai/announcement-reminders.js": "/ai/announcement-reminders.js?v=2e23a43baf6c3649",
+    "/ai/announcements.js": "/ai/announcements.js?v=922e6e3a87201699",
+    "/ai/beta-diagnostics/aggregator.js": "/ai/beta-diagnostics/aggregator.js?v=ba85bb39416f5dd3",
+    "/ai/beta-diagnostics/export.js": "/ai/beta-diagnostics/export.js?v=242c03e1e8af918b",
+    "/ai/beta-diagnostics/index.js": "/ai/beta-diagnostics/index.js?v=cfdfec957c855406",
+    "/ai/beta-diagnostics/runtime.js": "/ai/beta-diagnostics/runtime.js?v=62dd50495d1cf6a2",
+    "/ai/beta-diagnostics/schema.js": "/ai/beta-diagnostics/schema.js?v=b8fece862fe28851",
+    "/ai/beta-diagnostics/storage.js": "/ai/beta-diagnostics/storage.js?v=41522be48cb92847",
+    "/ai/beta-diagnostics/sync.js": "/ai/beta-diagnostics/sync.js?v=252244e9450c5baf",
+    "/ai/chat-error-notice.js?v=20260829-1": "/ai/chat-error-notice.js?v=d62906b6eeb1e95a",
+    "/ai/conversation-recovery.js": "/ai/conversation-recovery.js?v=98ab3d646e446a7f",
+    "/ai/conversation-turn.js?v=20261204-fcc-cards-2": "/ai/conversation-turn.js?v=3a4b5b778d830611",
+    "/ai/device-location.js": "/ai/device-location.js?v=0471b65fb8f87e16",
+    "/ai/furry-event-cards.js?v=20261204-fcc-cards": "/ai/furry-event-cards.js?v=ccb585e1ce91eaf4",
+    "/ai/furry-events.js": "/ai/furry-events.js?v=9b0d5e80040ff1f7",
+    "/ai/history-sync.js?v=20261205-cloud-cache-quota": "/ai/history-sync.js?v=5b764254b659c218",
+    "/ai/history-vault.js?v=20261205-cloud-cache-quota": "/ai/history-vault.js?v=3cecf8de43b855a7",
+    "/ai/model-catalog.js": "/ai/model-catalog.js?v=2e30daad31a9af18",
+    "/ai/multimodal.js?v=20260822-4": "/ai/multimodal.js?v=573c515595ea017e",
+    "/ai/providers/AIProvider.js": "/ai/providers/AIProvider.js?v=2205b244d98ee781",
+    "/ai/providers/DeepSeekProvider.js": "/ai/providers/DeepSeekProvider.js?v=6339be182eaff193",
+    "/ai/providers/SunlandProvider.js": "/ai/providers/SunlandProvider.js?v=7c763723c3172fc6",
+    "/ai/providers/conversation.js": "/ai/providers/conversation.js?v=e489cf2cab7a4c10",
+    "/ai/providers/registry.js": "/ai/providers/registry.js?v=ac6007aa6b639ce9",
+    "/ai/reasoning.js?v=20261201-authoritative-history": "/ai/reasoning.js?v=d7803391c005404e",
+    "/ai/request-context.js": "/ai/request-context.js?v=e0f41c28c2aed1aa",
+    "/ai/safe-markdown.js?v=20261203-markdown-2": "/ai/safe-markdown.js?v=bc1783cfcf7e3872",
+    "/ai/sidebar-touch.js?v=20260822-1": "/ai/sidebar-touch.js?v=dbb7873a630bac57",
+    "/ai/sunland-legacy-migration.js": "/ai/sunland-legacy-migration.js?v=ca372eb5bbd6a3f6",
+    "/ai/trace-context.js?v=20260927-2": "/ai/trace-context.js?v=7baf4d1849a6a204",
+    "/ai/usage.js": "/ai/usage.js?v=b9d3739675b6b851",
+    "/ai/user-identity.js": "/ai/user-identity.js?v=4ea587c6cea98d25",
+    "/ai/verified-identity.js": "/ai/verified-identity.js?v=9dfd68856677c886",
+    "/p/js/supabaseClient.js?v=20261124-history-sync": "/p/js/supabaseClient.js?v=81f479b221878aef",
+    "/p/vendor/lz-string-1.5.0.mjs": "/p/vendor/lz-string-1.5.0.mjs?v=2a1af6ff36ee23e5"
+  }
+}
+</script>
+<!-- ai-assets:end -->
+<script defer src="p/js/site-i18n-extra.js?v=f6330129f0807564"></script>
+<script defer src="p/js/site-i18n.js?v=9220f2cd3d9136ef"></script>
 
 <title>霜蓝 AI</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="p/css/icons.css?v=20260829-1">
+<link rel="stylesheet" href="p/css/icons.css?v=ee80c3f6604191ec">
 
 <meta name="theme-color" content="#71f8fc">
 <script>
@@ -81,18 +129,18 @@
 <link rel="shortcut icon" href="/favicon.png">
 
 <!-- Markdown & Highlight -->
-<script src="p/vendor/marked-18.0.6.umd.js"></script>
-<script src="p/vendor/dompurify-3.4.12.min.js"></script>
-<script src="p/vendor/supabase-2.110.7.js"></script>
-<script src="ai/database-token-client.js?v=20261201-authoritative-history"></script>
-<script src="ai/pro-payment.js?v=20261201-pro-gift"></script>
+<script src="p/vendor/marked-18.0.6.umd.js?v=62ad5de5bea6d79b"></script>
+<script src="p/vendor/dompurify-3.4.12.min.js?v=c45ba939765574f9"></script>
+<script src="p/vendor/supabase-2.110.7.js?v=2697f51bb3efa5f1"></script>
+<script src="ai/database-token-client.js?v=e6fd9a57660f238e"></script>
+<script src="ai/pro-payment.js?v=d822a9168cd96e96"></script>
 <link rel="preload" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" as="style" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous" onload="this.onload=null;this.rel='stylesheet'">
 <script async id="ai-highlight" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" integrity="sha384-RH2xi4eIQ/gjtbs9fUXM68sLSi99C7ZWBRX1vDrVv6GQXRibxXLbwO2NGZB74MbU" crossorigin="anonymous"></script>
 
-<link rel="stylesheet" href="ai/styles-1.css?v=20261019-web-search">
-<link rel="stylesheet" href="ai/styles-2.css?v=20261124-frost-motion-2">
+<link rel="stylesheet" href="ai/styles-1.css?v=9e0f02bfef13eb52">
+<link rel="stylesheet" href="ai/styles-2.css?v=a3392231c1143937">
 
-<link rel="stylesheet" href="ai/model-menu.css">
+<link rel="stylesheet" href="ai/model-menu.css?v=c2bd17480e2f8c02">
 
 <style>
 html.app-loading,
@@ -185,10 +233,10 @@ html.night .app-loading-spinner {
   display: inline;
 }
 </style>
-<link rel="stylesheet" href="ai/frost-tokens.css?v=5">
-<link rel="stylesheet" href="ai/frost-chat.css?v=14">
-<link rel="stylesheet" href="ai/announcement-reminders.css">
-<link rel="stylesheet" href="ai/achievements.css">
+<link rel="stylesheet" href="ai/frost-tokens.css?v=6b15dd5a45c1a123">
+<link rel="stylesheet" href="ai/frost-chat.css?v=2dab0469a9bcce64">
+<link rel="stylesheet" href="ai/announcement-reminders.css?v=7e2989c88573affd">
+<link rel="stylesheet" href="ai/achievements.css?v=00c5069f776d49e0">
 
 <!-- CSP for GeeTest -->
 <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:;
@@ -726,7 +774,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=20261205-turn-receipt";
+  appScript.src = "ai/app.js?v=8c6bba55d961148b";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });
@@ -765,6 +813,6 @@ if (window.__SUNLAND_AI_AUTH_OK__) {
 </style>
 <div id="loadingBar" aria-hidden="true"><span class="bar"></span></div>
 </body>
-<script src="ai/user-menu.js"></script>
-<script src="ai/account-menu.js"></script>
+<script src="ai/user-menu.js?v=8c5fc680f9fda941"></script>
+<script src="ai/account-menu.js?v=4c60cb8ec9df5637"></script>
 </html>
