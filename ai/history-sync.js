@@ -143,7 +143,7 @@ export class HistorySync {
     this.queue = next.catch(() => {});
     return next;
   }
-  async pullDeltas() {
+  async pullDeltas({deferPersist = false} = {}) {
     const { data, error } = await this.read(this.state.cursor);
     if (!this.isCurrent()) return;
     if (error) throw error;
@@ -179,7 +179,7 @@ export class HistorySync {
           operation.attempts = maxDeltaAttempts - 1;
         }
       }
-      this.persist();
+      if (!deferPersist) this.persist();
     } catch (error) {
       this.state = deltaState(snapshot);
       throw error;
