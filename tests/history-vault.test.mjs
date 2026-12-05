@@ -15,6 +15,7 @@ function storage(initial = {}) {
     key: index => [...values.keys()][index],
     getItem: key => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, String(value)),
+    removeItem: key => values.delete(key),
   };
 }
 
@@ -119,4 +120,29 @@ test('malformed or foreign legacy data does not block an account or alter existi
   vault.update({ records: [record('new')] });
   assert.equal(shared.getItem('conversations_a'), '{damaged');
   assert.equal(shared.getItem(key), foreign);
+});
+
+test('when even compressed history cannot be written, turn drafts recover in the same tab', () => {
+  const shared = storage();
+  const tab = storage();
+  const older = new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab, uuid: () => 'older' });
+  const previous = { requestId: 'previous', text: '旧草稿' };
+  older.update({ records: [record('offline')], turnDrafts: { same: previous } });
+  const original = shared.getItem(older.key);
+  shared.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+  const vault = new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab, uuid: () => 'active' });
+  const draft = { requestId: 'fixed-request', messageId: 'user-fixed-request', parentId: null, text: '你好' };
+
+  vault.updateTurnDraft('same', draft);
+  const reopened = new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab, uuid: () => 'reopened' });
+  assert.deepEqual(reopened.getTurnDraft('same'), draft);
+  assert.deepEqual(new HistoryVault({ owner: 'a', storage: shared, tabStorage: storage() }).getTurnDraft('same'), previous);
+  assert.equal(new HistoryVault({ owner: 'other', storage: shared, tabStorage: tab }).getTurnDraft('same'), null);
+  assert.equal(shared.getItem(older.key), original);
+  assert.deepEqual(reopened.snapshot.records, [record('offline')]);
+
+  reopened.updateTurnDraft('same', null);
+  const afterAck = new HistoryVault({ owner: 'a', storage: shared, tabStorage: tab });
+  assert.equal(afterAck.getTurnDraft('same'), null);
+  assert.equal(shared.getItem(older.key), original);
 });

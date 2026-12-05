@@ -862,7 +862,7 @@ import {
   conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
   withStoppedFurryReplies,
 } from './conversation-turn.js?v=20261204-fcc-cards-2';
-import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261201-storage-quota';
+import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261205-turn-draft';
 import {
   clearChatErrorNotices,
   showChatErrorNotice,
@@ -3675,16 +3675,11 @@ function persistTurnDraft(requestContext, text) {
   const { turn, userId, conversationId } = requestContext;
   if (getCurrentUserId() !== userId) return;
   const vault = getHistoryVault(userId);
-  const drafts = Object.assign(Object.create(null), vault.snapshot.turnDrafts);
   const id = String(conversationId);
-  if (text === null) {
-    if (drafts[id]?.requestId !== turn.requestId) return;
-    delete drafts[id];
-  } else {
-    drafts[id] = { requestId: turn.requestId, messageId: turn.wire.message_id,
-      parentId: turn.wire.parent_id, text };
-  }
-  vault.update({ turnDrafts: drafts });
+  if (text === null && vault.getTurnDraft(id)?.requestId !== turn.requestId) return;
+  vault.updateTurnDraft(id, text === null ? null : {
+    requestId: turn.requestId, messageId: turn.wire.message_id, parentId: turn.wire.parent_id, text,
+  });
   restoredTurnDrafts.delete(turn.requestId);
 }
 
@@ -3692,7 +3687,7 @@ function restoreTurnDraft(conversation) {
   const owner = getCurrentUserId();
   if (!owner || !belongsToCurrentConversationNamespace(conversation, owner)) return;
   const vault = getHistoryVault(owner);
-  const draft = vault.snapshot.turnDrafts?.[String(conversation.id)];
+  const draft = vault.getTurnDraft(String(conversation.id));
   if (!draft) return;
   if (historyHasTurnMessage(conversation, draft.messageId)) {
     if (currentId === conversation.id && restoredTurnDrafts.has(draft.requestId) && input.value === draft.text) {
@@ -4534,7 +4529,7 @@ async function send() {
 
   try {
     if (useServerTurn) {
-      const previous = getHistoryVault(verifiedUserId).snapshot.turnDrafts?.[String(sendingConversation.id)];
+      const previous = getHistoryVault(verifiedUserId).getTurnDraft(String(sendingConversation.id));
       let turn = conversationTurn(sendingConversation, { id: requestContext.requestId, model: selectedModel.modelName,
         message: { content: visionPrompt }, hasAttachments: Boolean(visionImages.length) });
       if (!turn) return;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration } from '../ai/conversation-turn.js';
+import { HistoryVault } from '../ai/history-vault.js';
 
 test('first send uses a stable client id, root parent, and text-only durable attachment metadata', () => {
   const conversation = { id: 42, title: '新对话', history: [{ role: 'system', content: 'bootstrap' }] };
@@ -163,7 +164,12 @@ test('first managed title uses the existing endpoint and fences the rename by th
 test('the same unaccepted turn restores its draft again on the next send attempt', () => {
   const app = readFileSync(new URL('../ai/app.js', import.meta.url), 'utf8');
   const code = app.slice(app.indexOf('const restoredTurnDrafts'), app.indexOf('function addCanonicalRegenerateButton'));
-  const vault = { snapshot: {}, update(patch) { Object.assign(this.snapshot, patch); } };
+  const tab = new Map();
+  const vault = new HistoryVault({ owner: 'owner',
+    storage: { length: 0, getItem: () => null, setItem() { throw new DOMException('full', 'QuotaExceededError'); } },
+    tabStorage: { getItem: key => tab.get(key) ?? null, setItem: (key, value) => tab.set(key, value),
+      removeItem: key => tab.delete(key) },
+  });
   const input = { value: '', dispatchEvent() {} };
   const conversation = { id: 'thread', accepted: false };
   const context = vm.createContext({
@@ -184,5 +190,5 @@ test('the same unaccepted turn restores its draft again on the next send attempt
   conversation.accepted = true;
   context.restoreTurnDraft(conversation);
   assert.equal(input.value, '');
-  assert.equal(vault.snapshot.turnDrafts.thread, undefined);
+  assert.equal(vault.getTurnDraft(conversation.id), null);
 });
