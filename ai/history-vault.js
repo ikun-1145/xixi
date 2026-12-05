@@ -126,6 +126,26 @@ export class HistoryVault {
       this.storage.setItem(key, compact);
     }
   }
+  getTurnDraft(conversationId) {
+    const key = this.pointer + '_draft_' + encodeURIComponent(conversationId);
+    const fallback = this.tabStorage.getItem(key);
+    if (fallback !== null) return JSON.parse(fallback);
+    return Object.hasOwn(this.snapshot.turnDrafts ?? {}, conversationId)
+      ? this.snapshot.turnDrafts[conversationId] : null;
+  }
+  updateTurnDraft(conversationId, draft) {
+    const key = this.pointer + '_draft_' + encodeURIComponent(conversationId);
+    const drafts = Object.assign(Object.create(null), this.snapshot.turnDrafts);
+    if (draft === null) delete drafts[conversationId];
+    else drafts[conversationId] = draft;
+    try {
+      this.update({ turnDrafts: drafts });
+      this.tabStorage.removeItem(key);
+    } catch (error) {
+      if (error?.name !== 'QuotaExceededError') throw error;
+      this.tabStorage.setItem(key, JSON.stringify(draft));
+    }
+  }
   syncStorage() {
     return {
       getItem: () => this.snapshot.sync ? JSON.stringify(this.snapshot.sync) : null,
