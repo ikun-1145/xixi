@@ -369,3 +369,10 @@ test('a truncated accepted SSE reply remains server-owned and is never uploaded 
   assert.equal(turn.accepted, true);
   assert.equal(h.errors.length, 1);
 });
+
+test('text length error tells the user to split the message', async () => {
+  const response = Response.json({error:'INPUT_TOO_LONG',message:'untrusted'}, {status:413});
+  assert.deepEqual(await classifyAiResponseError(response), {
+    message:'这条消息太长了，请分成几段发送。',showLimitModal:false,
+  });
+});

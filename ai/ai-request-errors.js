@@ -20,6 +20,9 @@ function responseCode(payload) {
 }
 
 export function classifyAiHttpError(status, code = null) {
+  if (status === 413 && ["INPUT_TOO_LONG", "INPUT_CONTEXT_TOO_LARGE"].includes(code)) {
+    return { message: "这条消息太长了，请分成几段发送。", showLimitModal: false };
+  }
   if (status === 429 && code === "LIMIT") {
     return { message: "今天的使用次数已达上限，请稍后再试。", showLimitModal: true };
   }

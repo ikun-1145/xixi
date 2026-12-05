@@ -836,7 +836,7 @@ item.style.borderRadius = "12px";
 import { createProviderRegistry } from './providers/registry.js';
 import { installAnnouncementReminders } from './announcement-reminders.js';
 import { installAchievementReminders } from './achievement-reminders.js';
-import { classifyAiResponseError } from './ai-request-errors.js?v=quiet-quota';
+import { classifyAiResponseError } from './ai-request-errors.js?v=20261205-context';
 import { readUsage, watchUsage } from './usage.js';
 import {
   buildVisionMessages,
@@ -4058,9 +4058,10 @@ async function runDeepSeekRequest(requestContext) {
       if (res.headers.get("content-type")?.includes("application/json")) {
         const payload = await res.json();
         if (abortMissingTarget(requestContext)) return;
-        const content = payload.choices?.[0]?.message?.content;
+        const choice = payload.choices?.[0];
+        const content = choice?.message?.content;
         if (typeof content !== "string" || !content.trim()) throw new Error("Invalid chat response");
-        responseBody = new Response(`data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`).body;
+        responseBody = new Response(`data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: choice.finish_reason ?? "stop" }] })}\n\ndata: [DONE]\n\n`).body;
       }
       const reader = responseBody.getReader();
       const decoder = new TextDecoder();
