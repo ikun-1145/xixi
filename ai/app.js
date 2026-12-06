@@ -2371,16 +2371,14 @@ function updateRequestUiState() {
   const temporary = isTemporaryChat(currentId);
   const nextScope = conversationIdKey(currentId);
   if (nextScope !== composerScope) {
-    if (composerScope !== null && (input.value || pendingFiles.length) && !deletedConversationIds.has(composerScope)) {
-      composerDrafts.set(composerScope, {text:input.value, files:pendingFiles});
-    }
+    saveComposerDraft(composerScope);
     const draft = composerDrafts.get(nextScope);
     composerDrafts.delete(nextScope);
     composerScope = nextScope;
     clearPendingAttachments();
     updateProviderCapabilityUI();
     input.value = draft?.text ?? '';
-    draft?.files.forEach(handleFile);
+    draft?.files?.forEach(handleFile);
     input.dispatchEvent(new Event('input'));
   }
   document.getElementById('temporaryChatBtn')?.setAttribute('aria-pressed', String(temporary));
@@ -2402,6 +2400,15 @@ function updateRequestUiState() {
   if (selector) {
     selector.setAttribute("aria-disabled", String(sendingLock));
     if (sendingLock) document.getElementById("modelMenu")?.classList.remove("show");
+  }
+}
+
+function saveComposerDraft(scope = composerScope) {
+  if (scope === null || deletedConversationIds.has(scope)) return;
+  if (input.value || pendingFiles.length) {
+    composerDrafts.set(scope, { text: input.value, files: [...pendingFiles] });
+  } else {
+    composerDrafts.delete(scope);
   }
 }
 
@@ -2993,6 +3000,7 @@ function createNewChat(event, temporary = false) {
   // ⭐ 新对话永远置顶（并避免被排序打乱）
   conversations = conversations.filter(c => c.id !== id);
   conversations.unshift(newChat);
+  saveComposerDraft(composerScope);
   currentId = id;
   history = [...newChat.history];
   chatRenderVersion += 1;
@@ -3085,6 +3093,7 @@ function loadChat(id, { preserveSidebar = false, animate = false, preserveScroll
   const c = conversations.find(x => x.id === id);
   if (!c) return false;
   if (currentId !== id) requestCoordinator.activeForConversation(currentId)?.cancelLocation?.();
+  if (conversationIdKey(currentId) !== conversationIdKey(id)) saveComposerDraft(composerScope);
 
   let finishChatRender;
   currentChatRender = new Promise(resolve => {
