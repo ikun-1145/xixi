@@ -109,9 +109,19 @@ test('iOS keeps signing guidance and its separate playable installation video', 
 test('the official video is only loaded after interaction', async () => {
   await checkPage(document => {
     const video = document.querySelector('#brand-film');
+    const button = document.querySelector('.film-play');
+    const path = 'p/video/sunland-next-stop-1080p.mp4';
     assert.equal(video.preload, 'none');
     assert.equal(video.getAttribute('src'), null);
     assert.equal(video.querySelector('source'), null);
     assert.ok(video.hasAttribute('playsinline'));
+    assert.equal(video.getAttribute('poster'), 'p/video/sunland-next-stop-poster.webp');
+    assert.equal(button.hidden, false);
+    assert.equal(document.querySelector('.film-unavailable').hidden, true);
+    assert.equal(read(path).subarray(4, 8).toString('ascii'), 'ftyp');
+    video.play = async () => {};
+    button.click();
+    assert.equal(video.getAttribute('src'), path);
+    assert.equal(video.hidden, false);
   });
 });
