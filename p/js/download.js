@@ -147,6 +147,19 @@
 
   async function loadPublishedDate(version) {
     try {
+      const response = await fetch('p/product/release-date.json', { signal: AbortSignal.timeout?.(2500) });
+      if (response.ok) {
+        const release = await response.json();
+        const date = new Date(release.publishedAt);
+        if (release.version === version && Number.isFinite(date.valueOf())) {
+          publishedAt = date;
+          renderRelease();
+          return;
+        }
+      }
+    } catch {}
+
+    try {
       const response = await fetch('https://api.github.com/repos/ikun-1145/xixi/commits?sha=main&path=update.json&per_page=10', {
         signal: AbortSignal.timeout?.(4500), referrerPolicy: 'no-referrer',
       });

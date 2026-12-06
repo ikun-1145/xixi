@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom';
 const read = path => fs.readFileSync(new URL(`../${path}`, import.meta.url));
 const page = read('download.html').toString();
 const currentRelease = JSON.parse(read('update.json'));
+const verifiedDate = JSON.parse(read('p/product/release-date.json'));
 
 async function checkPage(check, manifest = currentRelease) {
   const dom = new JSDOM(page, { url: 'https://sunland.dev/download', runScripts: 'outside-only' });
@@ -14,6 +15,7 @@ async function checkPage(check, manifest = currentRelease) {
     window.localStorage.setItem('lang', 'en');
     window.matchMedia = () => ({ matches: false, addEventListener() {} });
     window.fetch = async (url, options) => {
+      if (url === 'p/product/release-date.json') return { ok: true, json: async () => verifiedDate };
       if (url.startsWith('https://api.github.com/')) return { ok: false };
       assert.equal(url, 'update.json');
       assert.equal(options.cache, 'no-store');
@@ -76,6 +78,18 @@ test('failure is isolated from healthy platform links and the Web entry', async 
     assert.equal(document.querySelector('[data-download-button][href]'), null);
     assert.equal(document.querySelector('.release-status').hidden, false);
   }, null);
+});
+
+test('shows the verified date only for its matching release version', async () => {
+  const [version, build] = verifiedDate.version.split('+');
+  const matching = { ...currentRelease, version, build: Number(build) };
+  await checkPage(document => {
+    assert.equal(document.querySelector('.release-date').hidden, false);
+    assert.equal(document.querySelector('.release-date time').dateTime, new Date(verifiedDate.publishedAt).toISOString());
+  }, matching);
+  await checkPage(document => {
+    assert.equal(document.querySelector('.release-date').hidden, true);
+  }, { ...matching, build: matching.build + 1 });
 });
 
 test('iOS keeps signing guidance and its separate playable installation video', async () => {
