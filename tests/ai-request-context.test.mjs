@@ -460,11 +460,11 @@ test('auxiliary API ID and payload survive actual authenticated 401 retry', asyn
   const api=new Function('localStorage','session','getCurrentUserId','getCurrentVerifiedIdentity',
     'getVerifiedToken','resolveIdentityResult','window','fetch','traceparentFor','newHistoryOperationId',
     `const getVerifiedUserId = () => getCurrentUserId();
-     let sessionGeneration = 0, sessionToken = localStorage.getItem('token');
+      let credentialGeneration = 0, sessionToken = localStorage.getItem('token');
      ${aiApp.slice(aiApp.indexOf('function captureSessionState()'), aiApp.indexOf('function getCurrentVerifiedIdentity()'))}
-     const resolve = resolveIdentityResult; resolveIdentityResult = async options => { const result = await resolve(options); sessionToken = localStorage.getItem('token'); return result; };
+      const resolve = resolveIdentityResult; resolveIdentityResult = async options => { const result = await resolve(options); sessionToken = localStorage.getItem('token'); session.identity = result.identity; return result; };
      ${aiApp.slice(start,end)};return apiFetch;`)(
-      {getItem:()=>token},{userId:'user-a'},()=> 'user-a',()=>({token}),identity=>identity.token,
+       {getItem:()=>token},{userId:'user-a',identity:{token}},()=> 'user-a',()=>({token}),identity=>identity.token,
       async({state})=>{token='new-token';state.token=token;return {identity:{token}};},{},
       async(_,init)=>{sent.push(init);return new Response('{}',{status:sent.length===1?401:200});},
       ()=>null,()=>{generated++;return 'auxiliary-401-id';});

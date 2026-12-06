@@ -95,7 +95,7 @@ const appSource = readFileSync(new URL('../ai/app.js', import.meta.url), 'utf8')
 function installSessionGuards(context) {
   context.session ??= null;
   context.getVerifiedUserId ??= () => context.getCurrentUserId();
-  context.sessionGeneration = 0;
+  context.credentialGeneration = 0;
   context.sessionToken = context.localStorage.getItem('token');
   vm.runInContext(appSource.slice(appSource.indexOf('function captureSessionState()'),
     appSource.indexOf('function getCurrentVerifiedIdentity()')), context);
@@ -108,7 +108,7 @@ test('an authenticated request whose refresh temporarily fails never removes cre
   const context = vm.createContext({ window, Headers, fetch: async () => new Response('', { status: 401 }),
     localStorage: { getItem: () => 'credential-A', removeItem: () => { removed++; } },
     getCurrentUserId: () => 'A', getCurrentVerifiedIdentity: () => ({ token: 'credential-A' }),
-    getVerifiedToken: value => value?.token, session: { userId: 'A' },
+    getVerifiedToken: value => value?.token, session: { userId: 'A', identity: { token: 'credential-A' } },
     resolveIdentityResult: async () => ({ ok: false, reason: 'verification-unavailable' }),
     alert() {}, goToLogin: () => { redirected++; }, checkActivation() {} });
   installSessionGuards(context);

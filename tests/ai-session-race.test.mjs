@@ -33,7 +33,7 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
   const context = vm.createContext({
     IdentityAuthority, getVerifiedToken, getVerifiedUserId, isVerifiedIdentity,
     identityAuthority: authority, localStorage: storage, sessionStorage: storage,
-    session: null, sessionToken: storage.getItem('token'), sessionGeneration: 0,
+    session: null, sessionToken: storage.getItem('token'), sessionGeneration: 0, credentialGeneration: 0,
     historySessionGeneration: 0, restoreVersion: 0, checkLoginPromise: null,
     historyRetryTimer: null, historyRetryAt: 0, historyRetryAttempts: 0,
     navigator: { onLine: true }, setTimeout: () => 0,
@@ -51,7 +51,7 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
     window: { addEventListener: (event, handler) => listeners.set(event, handler) },
     document: { getElementById: () => null },
     stopAccountBanRealtime: noop, updateDeepButton: noop, updateRequestUiState: noop,
-    clearPendingAttachments: noop, renderChatList: () => effects.push('render-list'),
+    clearPendingAttachments: () => { context.pendingFiles = []; }, renderChatList: () => effects.push('render-list'),
     isTemporaryChat: id => String(id).startsWith('tmp-memory-'),
     scheduleRenderUser: () => effects.push('render-user'), updateProviderCapabilityUI: noop,
     bumpRestoreVersion: () => ++context.restoreVersion,
@@ -72,14 +72,16 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
   vm.runInContext(source.slice(source.indexOf('function captureSessionState()'), source.indexOf('let isActivated =')), context);
   vm.runInContext(source.slice(source.indexOf('async function checkLogin('), source.indexOf('function renderUserCore(')), context);
   vm.runInContext(source.slice(source.indexOf('async function authenticatedFetch('), source.indexOf('async function apiFetch(')), context);
+  vm.runInContext(source.slice(source.indexOf('async function requireLoginForAction('), source.indexOf('function handleFile(')), context);
   const start = source.indexOf('window.addEventListener("storage", event => {');
   vm.runInContext(source.slice(start, source.indexOf('function getHistoryVault(', start)), context);
   return {
     context, values, effects, refreshes, storage, authority,
     resolve: options => context.resolveIdentityResult({ token: storage.getItem('token'), ...options }),
     external(token, key = 'token') {
+      const oldValue = storage.getItem('token');
       if (token == null) values.delete('token'); else values.set('token', token);
-      listeners.get('storage')({ key, newValue: token, storageArea: storage });
+      listeners.get('storage')({ key, oldValue, newValue: token, storageArea: storage });
     },
   };
 }
@@ -170,7 +172,7 @@ test('same-account focus recovery keeps the live chat and composer when cached s
   context.getHistoryVault = () => ({ snapshot: { records: structuredClone(records), currentId: 'one' } });
   effects.length = 0;
 
-  await context.checkLogin({ skipCloudSync: true, skipChatReload: true });
+  await context.checkLogin({ skipCloudSync: true });
 
   assert.equal(context.currentId, 'two');
   assert.equal(context.composerScope, 'two');
@@ -178,6 +180,116 @@ test('same-account focus recovery keeps the live chat and composer when cached s
   assert.deepEqual(context.pendingFiles, [image]);
   assert.ok(!effects.includes('load-chat'));
 });
+
+async function openDrafts() {
+  const app = harness();
+  const login = app.context.checkLogin();
+  app.refreshes[0].resolve(responseFor('A'));
+  await login;
+  const { context } = app;
+  const normal = { id: 'normal-chat', userId: 'A', provider: 'deepseek', history: [] };
+  const temporary = { ...normal, id: 'tmp-memory-draft' };
+  const conversations = [normal, temporary];
+  const file = new File(['draft image'], 'draft.png', { type: 'image/png' });
+  const savedDraft = { text: 'normal draft', files: [file] };
+  const generation = context.sessionGeneration;
+  const historyGeneration = context.historySessionGeneration;
+  context.conversations = conversations;
+  context.currentId = context.composerScope = temporary.id;
+  context.input.value = 'temporary draft';
+  context.pendingFiles = [file];
+  context.composerDrafts.set(normal.id, savedDraft);
+  context.requestErrorsByConversation.set(normal.id, { message: 'old request error' });
+  context.deletedConversationIds.add('deleted-chat');
+  return { app, normal, temporary, conversations, file, savedDraft, generation, historyGeneration };
+}
+
+test('same-account storage updates and duplicate notifications preserve drafts and live chat state', async () => {
+  const { app, normal, temporary, conversations, file, savedDraft, generation, historyGeneration } = await openDrafts();
+  const { context, effects, refreshes } = app;
+  effects.length = 0;
+
+  app.external(tokenFor('A', 2));
+  const verify = context.checkLoginPromise;
+  app.external(tokenFor('A', 2));
+  assert.equal(context.getCurrentUserId(), null);
+  assert.equal(context.input.value, 'temporary draft');
+  assert.equal(await context.authenticatedFetch('https://fixture.invalid'), null);
+  assert.equal(refreshes.length, 2);
+  refreshes[1].resolve(responseFor('A', 3));
+  await verify;
+  const effectCount = effects.length;
+  app.external(tokenFor('A', 2));
+
+  assert.equal(effects.length, effectCount);
+  assert.equal(context.getCurrentUserId(), 'A');
+  assert.equal(context.sessionGeneration, generation);
+  assert.equal(context.historySessionGeneration, historyGeneration);
+  assert.equal(context.conversations, conversations);
+  assert.equal(context.currentId, temporary.id);
+  assert.equal(context.composerScope, temporary.id);
+  assert.equal(context.input.value, 'temporary draft');
+  assert.deepEqual(context.pendingFiles, [file]);
+  assert.equal(context.composerDrafts.get(normal.id), savedDraft);
+  assert.ok(context.requestErrorsByConversation.has(normal.id));
+  assert.ok(context.deletedConversationIds.has('deleted-chat'));
+  assert.ok(!effects.includes('clear-chat') && !effects.includes('load-chat'));
+});
+
+test('temporary cross-tab verification failure and a blocked send keep the drafts for retry', async () => {
+  const { app, normal, temporary, file, savedDraft } = await openDrafts();
+  const { context, effects, refreshes } = app;
+  app.external(tokenFor('A', 2));
+  const verify = context.checkLoginPromise;
+  refreshes[1].reject(new Error('fixture timeout'));
+  await verify;
+
+  const action = context.requireLoginForAction();
+  refreshes[2].resolve(new Response('temporarily unavailable', { status: 503 }));
+  assert.equal(await action, false);
+  assert.equal(app.values.get('token'), tokenFor('A', 2));
+  assert.equal(context.getCurrentUserId(), null);
+  assert.equal(context.currentId, temporary.id);
+  assert.equal(context.input.value, 'temporary draft');
+  assert.deepEqual(context.pendingFiles, [file]);
+  assert.equal(context.composerDrafts.get(normal.id), savedDraft);
+  assert.ok(!effects.includes('login-redirect') && !effects.includes('clear-chat'));
+
+  const retry = context.checkLogin({ retainToken: true });
+  refreshes[3].resolve(responseFor('A', 3));
+  await retry;
+  assert.equal(context.getCurrentUserId(), 'A');
+  assert.equal(context.input.value, 'temporary draft');
+  assert.equal(context.composerDrafts.get(normal.id), savedDraft);
+});
+
+for (const result of ['logout', 'different account']) {
+  test(`${result} clears visible and saved drafts and account-scoped conversation state`, async () => {
+    const { app, normal, generation } = await openDrafts();
+    const { context, effects, refreshes } = app;
+    if (result === 'logout') {
+      app.external(null);
+    } else {
+      const nextChat = { id: normal.id, userId: 'B', history: [] };
+      context.getHistoryVault = userId => ({ snapshot: { records: userId === 'B' ? [nextChat] : [], currentId: normal.id } });
+      app.external(tokenFor('B'));
+      assert.equal(context.getCurrentUserId(), null);
+      refreshes[1].resolve(responseFor('B'));
+    }
+    await context.checkLoginPromise;
+
+    assert.equal(context.getCurrentUserId(), result === 'logout' ? null : 'B');
+    assert.equal(context.conversations.length, result === 'logout' ? 0 : 1);
+    assert.ok(context.conversations.every(chat => chat.userId === 'B'));
+    assert.equal(context.input.value, '');
+    assert.equal(context.pendingFiles.length, 0);
+    assert.equal(context.composerDrafts.size, 0);
+    assert.equal(context.requestErrorsByConversation.size, 0);
+    assert.equal(context.deletedConversationIds.size, 0);
+    assert.equal(context.sessionGeneration, generation + 1);
+    assert.equal(effects.filter(effect => effect === 'clear-chat').length, 1);
+  });
+}
 
 test('late API 401 and network failure cannot clear or redirect a newer session', async () => {
   for (const outcome of ['401', 'timeout']) {

@@ -169,6 +169,7 @@ async function authenticatedFetch(url, init = {}, _retried = false, requestIdent
   let staleRefresh = false;
   let token = requestIdentity?.token || localStorage.getItem("token");
   if (!token) return null;
+  if (session && session.identity.token !== state.token) return null;
 
   if (
     requestIdentity?.userId &&
@@ -184,7 +185,7 @@ async function authenticatedFetch(url, init = {}, _retried = false, requestIdent
     if (!old) return null;
     const result = await resolveIdentityResult({
       token: old,
-      expectedUserId: requestIdentity?.userId ?? session?.userId ?? null,
+      expectedUserId: requestIdentity?.userId ?? state.userId,
       force: true,
       state,
     });
@@ -192,7 +193,7 @@ async function authenticatedFetch(url, init = {}, _retried = false, requestIdent
       staleRefresh = true;
       return null;
     }
-    if (result.reason === "verification-unavailable") {
+    if (result.reason === "verification-unavailable" || result.reason === "invalid-verification-response") {
       if (!requestIdentity?.background) window.SunlandProPayment?.markUnavailable();
       throw new Error("verification-unavailable");
     }
@@ -648,7 +649,8 @@ async function requireLoginForAction() {
   await checkLogin();
   if (getCurrentVerifiedIdentity()) return true;
 
-  goToLogin();
+  if (localStorage.getItem("token")) showToast(SUNLAND_LOGIN_STATE_MESSAGE);
+  else goToLogin();
   return false;
 }
 
@@ -879,6 +881,7 @@ const supabaseReady = import('../p/js/supabaseClient.js?v=20261124-history-sync'
 let session = null;
 let historySessionGeneration = 0;
 let sessionGeneration = 0;
+let credentialGeneration = 0;
 let sessionToken = localStorage.getItem("token");
 let stopProActivationPolling = null;
 const PROFILE_META_ID = "__xixi_user_profile__";
@@ -1081,12 +1084,15 @@ async function startAccountBanRealtime(userId) {
 
 function captureSessionState() {
   const token = localStorage.getItem("token");
-  if (token !== sessionToken) clearVerifiedSession();
-  return { token, generation: sessionGeneration, userId: session?.userId ?? null };
+  if (token !== sessionToken) {
+    if (token) invalidateSessionCredential(token);
+    else clearVerifiedSession();
+  }
+  return { token, generation: credentialGeneration, userId: session?.userId ?? null };
 }
 
 function isSessionStateCurrent(state, identity = null) {
-  if (!state || state.generation !== sessionGeneration) return false;
+  if (!state || state.generation !== credentialGeneration) return false;
   const token = localStorage.getItem("token");
   if (token !== sessionToken) return false;
   return token === state.token || Boolean(
@@ -1159,19 +1165,20 @@ async function resolveAndStoreIdentity(options = {}) {
 }
 
 function setSession(identity) {
+  if (identity != null && !isVerifiedIdentity(identity)) {
+    throw new TypeError("Session requires a verified identity");
+  }
+
   const previousUserId = session?.userId ?? null;
-  const nextUserId = getVerifiedUserId(identity);
-  if (previousUserId !== nextUserId) {
+  const userId = getVerifiedUserId(identity);
+  if (previousUserId && previousUserId !== userId) {
+    resetAccountState();
+  } else if (previousUserId !== userId) {
     ++historySessionGeneration;
     resetHistoryRetry();
     stopAccountBanRealtime();
   }
   window.SunlandDatabaseToken?.clear?.();
-
-  if (identity != null && !isVerifiedIdentity(identity)) {
-    throw new TypeError("Session requires a verified identity");
-  }
-  const userId = nextUserId;
   session = userId
     ? { userId, identity, user: identity.user }
     : null;
@@ -1179,36 +1186,39 @@ function setSession(identity) {
   window.SunlandAnnouncements?.sessionChanged();
   window.SunlandProPayment?.setIdentity(userId, getVerifiedToken(identity));
   window.SunlandAchievements?.sessionChanged();
-  if (previousUserId && previousUserId !== userId) {
-    composerDrafts.clear();
-    restoredTurnDrafts.clear();
-    regenerationOperations.clear();
-    requestErrorsByConversation.clear();
-    lastRealSendByConversation.clear();
-    composerScope = null;
-    clearPendingAttachments();
-    input.value = '';
-    stopProActivationPolling?.();
-    stopProActivationPolling = null;
-    deletedConversationIds.clear();
-    deletingConversationIds.clear();
-    stoppedFurryReplies.clear();
-  }
-
 }
 
-function clearVerifiedSession() {
-  ++sessionGeneration;
-  ++historySessionGeneration;
-  sessionToken = localStorage.getItem("token");
+function invalidateSessionCredential(token) {
+  ++credentialGeneration;
+  sessionToken = token;
   bumpRestoreVersion();
   checkLoginPromise = null;
   restoreLoginPromise = null;
   identityAuthority.clear();
+  window.SunlandDatabaseToken?.clear?.();
+}
+
+function clearVerifiedSession() {
+  invalidateSessionCredential(localStorage.getItem("token"));
   setSession(null);
   void sunlandDiagnosticsRuntime.initialize();
+}
+
+function resetAccountState() {
+  ++sessionGeneration;
+  ++historySessionGeneration;
+  composerDrafts.clear();
+  restoredTurnDrafts.clear();
+  regenerationOperations.clear();
+  requestErrorsByConversation.clear();
+  lastRealSendByConversation.clear();
+  composerScope = null;
+  stopProActivationPolling?.();
+  stopProActivationPolling = null;
+  stopAccountBanRealtime();
   deletedConversationIds.clear();
   deletingConversationIds.clear();
+  stoppedFurryReplies.clear();
   conversations = [];
   currentId = null;
   history = history.length ? [history[0]] : [];
@@ -1455,9 +1465,10 @@ function normalizeCloudData(data, userId = getCurrentUserId()) {
 }
 
 async function loadUserProfileFromCloud() {
-  const generation = sessionGeneration;
+  const state = captureSessionState();
   const userId = getCurrentUserId();
   if (!userId || accountBanned) return;
+  const isCurrent = () => isSessionStateCurrent(state, getCurrentVerifiedIdentity()) && getCurrentUserId() === userId;
 
   const membershipRequest = window.SunlandProPayment?.captureRequest();
   const cached = loadCachedProfile(userId);
@@ -1473,7 +1484,7 @@ async function loadUserProfileFromCloud() {
       .eq("user_id", userId)
       .maybeSingle();
 
-    if (generation !== sessionGeneration || getCurrentUserId() !== userId) return;
+    if (!isCurrent()) return;
 
     if (error) throw error;
 
@@ -1492,11 +1503,11 @@ async function loadUserProfileFromCloud() {
     window.SunlandProPayment?.applyMembership(data?.pro, membershipRequest);
 
   } catch (e) {
-    if (generation !== sessionGeneration || getCurrentUserId() !== userId) return;
+    if (!isCurrent()) return;
     window.SunlandProPayment?.markUnavailable(membershipRequest);
     console.warn("头像资料同步失败:", e);
   } finally {
-    if (generation === sessionGeneration && getCurrentUserId() === userId && !accountBanned) {
+    if (isCurrent() && !accountBanned) {
       void startAccountBanRealtime(userId);
     }
   }
@@ -2097,7 +2108,6 @@ let history = [
 async function checkLogin(options = {}) {
   const {
     skipCloudSync = false,
-    skipChatReload = false,
     waitForUserState = false,
     retainToken = false,
     background = false,
@@ -2114,7 +2124,7 @@ async function checkLogin(options = {}) {
   }
 
   const loginRequest = (async () => {
-    const previousUserId = getCurrentUserId();
+    const previousUserId = session?.userId;
 
     try {
       const token = localStorage.getItem("token");
@@ -2138,7 +2148,6 @@ async function checkLogin(options = {}) {
           const hardFailure = [
             "invalid-input",
             "invalid-token",
-            "invalid-verification-response",
             "invalid-verified-token",
             "identity-mismatch",
             "missing-identity",
@@ -2157,7 +2166,7 @@ async function checkLogin(options = {}) {
             localStorage.removeItem("user");
           }
           clearVerifiedSession();
-          state.generation = sessionGeneration;
+          state.generation = credentialGeneration;
           state.token = null;
           await sunlandDiagnosticsRuntime.initialize();
           if (!isSessionStateCurrent(state)) return;
@@ -2191,7 +2200,7 @@ async function checkLogin(options = {}) {
       if (!waitForUserState) profileRequest.catch(() => {});
       if (session?.userId) {
         const sameUser = previousUserId === session.userId;
-        const keepCurrentChat = skipChatReload && sameUser && conversations.some(record => record.id === currentId);
+        const keepCurrentChat = sameUser && conversations.some(record => record.id === currentId);
         if (!keepCurrentChat) {
           const temporary = sameUser ? conversations.filter(record => isTemporaryChat(record.id)) : [];
           const temporarySelection = temporary.some(record => record.id === currentId) ? currentId : null;
@@ -2493,7 +2502,11 @@ const historyVaults = new Map();
 window.addEventListener("storage", event => {
   if (event.storageArea && event.storageArea !== localStorage) return;
   if (event.key === "token" || event.key === null) {
-    clearVerifiedSession();
+    if (event.key === "token" && event.newValue === null && sessionToken && event.oldValue === sessionToken) {
+      clearVerifiedSession();
+    } else if (localStorage.getItem("token") === sessionToken) {
+      return;
+    }
     void restoreLoginState({ retainToken: true });
     return;
   }
@@ -4667,7 +4680,10 @@ async function send() {
       renderRequestError(requestContext, message);
     }
   } finally {
-    if (!isCurrent()) return;
+    if (!isCurrent()) {
+      if (requestCoordinator.finish(requestContext) && generation === sessionGeneration) updateRequestUiState();
+      return;
+    }
     if (requestContext.furryCard && !requestContext.furryCardRendered && isRequestVisible(requestContext)) {
       const follow = isNearBottom();
       renderRequestFurryCard(requestContext);
@@ -5029,7 +5045,6 @@ async function restoreLoginState({ retainToken = false, background = false } = {
 
       await checkLogin({
         skipCloudSync: true,
-        skipChatReload: Boolean(conversations.length),
         retainToken,
         background,
         restoreVersion: version,
