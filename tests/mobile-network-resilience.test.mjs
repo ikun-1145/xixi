@@ -114,8 +114,7 @@ test('optional third-party scripts cannot block AI page parsing', () => {
   });
   assert.doesNotMatch(aiHtml, /static\.geetest\.com/);
   assert.equal((loginHtml.match(/static\.geetest\.com\/v4\/gt4\.js/g) || []).length, 1);
-  assert.match(downloadHtml, /<link\s+rel="preload"[^>]+fonts\.googleapis\.com[^>]+as="style"/);
-  assert.doesNotMatch(downloadHtml, /<link\s+[^>]*href="https:\/\/fonts\.googleapis\.com[^>]*rel="stylesheet"/);
+  assert.doesNotMatch(downloadHtml, /fonts\.(?:googleapis|gstatic)\.com/);
 });
 
 test('home localization scripts do not block HTML parsing and bypass stale mobile caches', () => {
