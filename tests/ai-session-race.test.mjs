@@ -42,6 +42,7 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
     stoppedFurryReplies: new Map(),
     history: [{ role: 'system' }], conversations: [], currentId: null, currentProfile: null,
     pendingFiles: [], composerDrafts: new Map(), composerScope: null,
+    restoredTurnDrafts: new Map(), requestErrorsByConversation: new Map(), lastRealSendByConversation: new Map(), regenerationOperations: new Map(),
     syncTimer: null, chatRenderVersion: 0, accountBanned: false,
     usageVersion: 0, hideGlobalLoading: noop, sessionReady: false, lastIdentityErrorReason: '',
     requestCoordinator: { requests: new Map(), abort: noop, finish: noop },
@@ -51,6 +52,7 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
     document: { getElementById: () => null },
     stopAccountBanRealtime: noop, updateDeepButton: noop, updateRequestUiState: noop,
     clearPendingAttachments: noop, renderChatList: () => effects.push('render-list'),
+    isTemporaryChat: id => String(id).startsWith('tmp-memory-'),
     scheduleRenderUser: () => effects.push('render-user'), updateProviderCapabilityUI: noop,
     bumpRestoreVersion: () => ++context.restoreVersion,
     isRestoreStale: version => version != null && version !== context.restoreVersion,
@@ -295,11 +297,11 @@ test('request writes remain valid across normal token refresh but not across a n
   const request = coordinator.begin({ conversation, identity: app.context.session.identity, userId: 'A', providerId: 'deepseek' });
   app.context.input.value = 'temporary draft';
   app.context.composerScope = 'tmp-memory-test';
-  app.context.composerDrafts.set(null, {text:'normal draft', files:[]});
+  app.context.composerDrafts.set('normal-chat', {text:'normal draft', files:[]});
   const renewed = app.resolve({ force: true }); app.refreshes[1].resolve(responseFor('A', 2)); await renewed;
   assert.equal(coordinator.canWrite(request), true);
   assert.equal(app.context.input.value, 'temporary draft');
-  assert.equal(app.context.composerDrafts.get(null).text, 'normal draft');
+  assert.equal(app.context.composerDrafts.get('normal-chat').text, 'normal draft');
   app.context.clearVerifiedSession();
   assert.equal(app.context.input.value, '');
   assert.equal(app.context.composerScope, null);

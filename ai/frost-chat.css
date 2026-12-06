@@ -257,6 +257,14 @@ html:is(.night, .dark) body.frost-chat #app {
   --rail-width: min(82vw, 292px);
   box-shadow: var(--frost-glass-edge), var(--frost-float);
 }
+.frost-chat #closeHistoryDrawer:not([hidden]) {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  font-size: 24px;
+}
 .frost-chat #app[data-sidebar-layout="drawer"] > #sidebarOverlay {
   display: block !important;
   z-index: 250;

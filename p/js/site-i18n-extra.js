@@ -1049,6 +1049,31 @@
     "ko": "요청 실패. 나중에 다시 시도하십시오.",
     "es": "La solicitud falló. Por favor, intente de nuevo más tarde."
   },
+  "关闭历史对话": {
+    "zh-Hant": "關閉歷史對話",
+    "ko": "대화 기록 닫기",
+    "es": "Cerrar el historial de chats"
+  },
+  "此对话正在生成回复，稍后可查看同步结果。": {
+    "zh-Hant": "此對話正在產生回覆，稍後可查看同步結果。",
+    "ko": "이 대화에서 답변을 생성 중입니다. 잠시 후 동기화된 답변을 확인하세요.",
+    "es": "Se está generando una respuesta en este chat. Vuelve más tarde para ver la respuesta sincronizada."
+  },
+  "对话已在其他位置更新，正在同步最新记录。": {
+    "zh-Hant": "對話已在其他位置更新，正在同步最新記錄。",
+    "ko": "다른 곳에서 대화가 업데이트되었습니다. 최신 기록을 동기화하고 있습니다.",
+    "es": "El chat se actualizó en otro lugar. Sincronizando el historial más reciente."
+  },
+  "这次请求已提交，正在同步结果。": {
+    "zh-Hant": "這次請求已送出，正在同步結果。",
+    "ko": "이미 제출된 요청입니다. 결과를 동기화하고 있습니다.",
+    "es": "Esta solicitud ya se envió. Sincronizando el resultado."
+  },
+  "暂时无法确认重新生成结果，已保留原回答并同步记录。": {
+    "zh-Hant": "暫時無法確認重新產生的結果，已保留原回覆並同步記錄。",
+    "ko": "다시 생성한 답변을 확인하지 못했습니다. 기존 답변을 유지하고 기록을 동기화하고 있습니다.",
+    "es": "No se pudo confirmar la nueva respuesta. Se conserva la original mientras se sincroniza el historial."
+  },
   "发送过快": {
     "zh-Hant": "傳送過快",
     "ko": "너무 빨리 전송",

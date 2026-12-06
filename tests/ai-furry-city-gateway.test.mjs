@@ -23,6 +23,7 @@ const stopSource = source.slice(source.indexOf('function stopRequest('), source.
 test('stopping a DeepSeek reply saves partial text once and distinguishes cancellation', () => {
   const saved = [];
   const notices = [];
+  const cacheErrors = [];
   const {window} = new JSDOM('<div></div>');
   const chatInner = window.document.body.firstElementChild;
   const stoppedFurryReplies = new Map();
@@ -37,7 +38,11 @@ test('stopping a DeepSeek reply saves partial text once and distinguishes cancel
         return true;
       },
     },
-    appendRequestMessage: (_context, message) => saved.push({...message}),
+    appendRequestMessage: (context, message) => {
+      if (context.cacheFull) throw new DOMException('full', 'QuotaExceededError');
+      saved.push({...message});
+    },
+    logHistoryFailure: (action, error) => cacheErrors.push([action, error.name]),
     renderRequestError: (_context, message) => notices.push(message),
     renderCompletedDeepSeekResponse() {},
     isRequestVisible: context => context.active,
@@ -48,6 +53,10 @@ test('stopping a DeepSeek reply saves partial text once and distinguishes cancel
   const current = {active:true, providerId:'deepseek', partialContent:'已收到'};
   assert.equal(stop(current), true);
   assert.equal(stop(current), false);
+  const cacheFull = {active:true, providerId:'deepseek', partialContent:'已收到', cacheFull:true};
+  assert.equal(stop(cacheFull), true);
+  assert.equal(cacheFull.active, false);
+  assert.deepEqual(cacheErrors, [['stop-request', 'QuotaExceededError']]);
   assert.equal(stop({active:true, providerId:'deepseek', nativeFurry:true, partialContent:'兽聚回复'}, 'timeout'), true);
   assert.equal(stop({active:true, providerId:'deepseek'}, 'timeout'), true);
   const furryResult = {type:'furry_event_result', status:'success', events:[{id:'fcc:1', name:'已收到的活动', startAt:'2026-12-30'}]};
@@ -84,6 +93,7 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
   let requestNumber = 0;
   let interrupted = false;
   let overrideResponse;
+  let onRender = noop;
   const errors = [];
   const run = vm.runInNewContext(`${renderFurrySource}\n${requestSource}\nrunDeepSeekRequest`, {
     window, chatInner, setTimeout, clearTimeout, TextDecoder, locationSupported: () => false, isTemporaryChat: () => false,
@@ -113,7 +123,7 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
     requestCoordinator: {canWrite: () => true}, updateWebSearchStatus: noop,
     appendRequestMessage: (_context, message) => history.push(message),
     createAssistantHistoryMessage: content => ({role: 'assistant', content}),
-    renderSafeMarkdown: (element, text) => { element.textContent = text; },
+    renderSafeMarkdown: (element, text) => { element.textContent = text; onRender(); },
     isNearBottom: () => false,
     renderCompletedDeepSeekResponse: ({bubble}, text) => { bubble.textContent = text; },
     scheduleRequestTitle: noop, addRegenerateButton: noop,
@@ -151,8 +161,9 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
       const pending = run({history,bubble,controller:new AbortController(),nativeFurry:true,userId:'fixture-user',sessionGeneration:1,conversationId:1795258285119});
       const emit = value => wire.enqueue(new TextEncoder().encode(`data: ${value}\n\n`));
       const before = chatInner.childElementCount;
+      const rendered = new Promise(resolve => { onRender = resolve; });
       emit(JSON.stringify({choices:[{delta:{content:'正常生成的正文'},finish_reason:'stop'}]}));
-      await new Promise(resolve => setTimeout(resolve, 5));
+      await rendered;
       assert.equal(bubble.textContent, '正常生成的正文');
       emit(JSON.stringify(result));
       emit(JSON.stringify(result));

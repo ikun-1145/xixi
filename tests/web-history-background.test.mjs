@@ -34,6 +34,11 @@ test('a temporary conversation stays in the tab and out of history sync and reco
   const temporary = { ...conversation('临时私密消息'), id: 'tmp-memory-test' };
   active.context.conversations = [temporary, normal];
   active.context.currentId = temporary.id;
+  const write = active.local.setItem;
+  active.local.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+  assert.doesNotThrow(() => active.context.saveConversations(temporary.id));
+  assert.throws(() => active.context.saveConversations(normal.id), { name: 'QuotaExceededError' });
+  active.local.setItem = write;
   active.context.persistConversationStateLocally('user');
   await active.context.syncFromCloud();
   assert.deepEqual(remote.rows.map(row => row.id), [normal.id]);
@@ -128,6 +133,7 @@ function runtime(remote, local = storage({ token: 'app-user' }), tab = storage()
     filterConversationsForUser, conversationIdKey,
     persistCurrentConversationId: () => true, isConversationDeleted: () => false,
     requestCoordinator: { activeForConversation: () => false },
+    updateRequestUiState: () => {},
     chatInner: { hasChildNodes: () => false, replaceChildren: () => {} },
     renderChatList: () => {}, loadChat: () => {},
     showToast: value => toasts.push(value), alert: value => toasts.push(value),

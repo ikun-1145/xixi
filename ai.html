@@ -23,7 +23,7 @@
     "/ai/beta-diagnostics/sync.js": "/ai/beta-diagnostics/sync.js?v=252244e9450c5baf",
     "/ai/chat-error-notice.js?v=20260829-1": "/ai/chat-error-notice.js?v=d62906b6eeb1e95a",
     "/ai/conversation-recovery.js": "/ai/conversation-recovery.js?v=98ab3d646e446a7f",
-    "/ai/conversation-turn.js?v=20261204-fcc-cards-2": "/ai/conversation-turn.js?v=3a4b5b778d830611",
+    "/ai/conversation-turn.js?v=20261204-fcc-cards-2": "/ai/conversation-turn.js?v=6a995bd9d1d18a85",
     "/ai/device-location.js": "/ai/device-location.js?v=0471b65fb8f87e16",
     "/ai/furry-event-cards.js?v=20261204-fcc-cards": "/ai/furry-event-cards.js?v=ccb585e1ce91eaf4",
     "/ai/furry-events.js": "/ai/furry-events.js?v=9b0d5e80040ff1f7",
@@ -51,8 +51,8 @@
 }
 </script>
 <!-- ai-assets:end -->
-<script defer src="p/js/site-i18n-extra.js?v=f6330129f0807564"></script>
-<script defer src="p/js/site-i18n.js?v=9220f2cd3d9136ef"></script>
+<script defer src="p/js/site-i18n-extra.js?v=804ef7efe9487873"></script>
+<script defer src="p/js/site-i18n.js?v=4a95bb2aa7106ece"></script>
 
 <title>霜蓝 AI</title>
 <link rel="manifest" href="/manifest.json">
@@ -138,7 +138,7 @@
 <script async id="ai-highlight" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" integrity="sha384-RH2xi4eIQ/gjtbs9fUXM68sLSi99C7ZWBRX1vDrVv6GQXRibxXLbwO2NGZB74MbU" crossorigin="anonymous"></script>
 
 <link rel="stylesheet" href="ai/styles-1.css?v=9e0f02bfef13eb52">
-<link rel="stylesheet" href="ai/styles-2.css?v=a3392231c1143937">
+<link rel="stylesheet" href="ai/styles-2.css?v=a2ddee61cd4608c8">
 
 <link rel="stylesheet" href="ai/model-menu.css?v=c2bd17480e2f8c02">
 
@@ -234,7 +234,7 @@ html.night .app-loading-spinner {
 }
 </style>
 <link rel="stylesheet" href="ai/frost-tokens.css?v=6b15dd5a45c1a123">
-<link rel="stylesheet" href="ai/frost-chat.css?v=2dab0469a9bcce64">
+<link rel="stylesheet" href="ai/frost-chat.css?v=d372ddda3bbd1732">
 <link rel="stylesheet" href="ai/announcement-reminders.css?v=7e2989c88573affd">
 <link rel="stylesheet" href="ai/achievements.css?v=00c5069f776d49e0">
 
@@ -282,13 +282,14 @@ child-src *;
 <div id="app" aria-hidden="true" inert>
 <div id="sidebar">
   <div class="rail-brand" aria-hidden="true"><span class="frost-mark"></span>Sunland AI</div>
+  <button id="closeHistoryDrawer" class="ghost-btn" type="button" hidden aria-label="关闭历史对话">×</button>
   <button id="newChatBtn" class="ghost-btn" type="button">+ 新对话</button>
   <div class="sidebar-feature-links">
     <a id="copilotEntry" class="sidebar-feature-link" href="copilot.html" aria-label="护福宝"><span class="ui-svg-icon icon-shield-check" aria-hidden="true"></span>护福宝</a>
     <a id="verifyEntry" class="sidebar-feature-link" href="verify.html" aria-label="信息鉴真"><span class="ui-svg-icon icon-search" aria-hidden="true"></span>信息鉴真</a>
   </div>
 
-  <input id="chatSearch" placeholder="搜索历史对话">
+  <input id="chatSearch" placeholder="搜索历史对话" aria-label="搜索历史对话">
 
   <div id="chatList"></div>
 </div>
@@ -774,7 +775,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=8c6bba55d961148b";
+  appScript.src = "ai/app.js?v=bf9bf9f66bb35b13";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });

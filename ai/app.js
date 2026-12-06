@@ -379,6 +379,7 @@ const previewBox = document.getElementById("uploadPreview");
 let pendingFiles = [];
 const composerDrafts = new Map();
 let composerScope = null;
+let filePickerTarget;
 let providerCapabilityState = {
   deepThinking: true,
   fileUpload: true,
@@ -394,49 +395,39 @@ function clearPendingAttachments() {
   updateWebSearchButton();
 }
 
+function captureComposerTarget() {
+  const id = currentId;
+  const generation = sessionGeneration;
+  const owner = localStorage.getItem("token") === sessionToken ? session?.userId : null;
+  return () => id === currentId && generation === sessionGeneration && owner && owner === getCurrentUserId();
+}
+
 uploadBtn.onclick = async () => {
   if (!providerCapabilityState.fileUpload) return;
-  if (!(await requireLoginForAction())) return;
+  const isCurrent = captureComposerTarget();
+  if (!isCurrent() && (!(await requireLoginForAction()) || !isCurrent())) return;
   if (!providerCapabilityState.fileUpload) return;
+  filePickerTarget = isCurrent;
   fileInput.click();
 };
 
-fileInput.onchange = async () => {
-  if (!providerCapabilityState.fileUpload) {
-    fileInput.value = "";
-    return;
-  }
-  if (!(await requireLoginForAction())) {
-    fileInput.value = "";
-    return;
-  }
-  if (!providerCapabilityState.fileUpload) {
-    fileInput.value = "";
-    return;
-  }
-
-  showGlobalLoading(); // ⭐ 开始 loading
-
+fileInput.onchange = () => {
+  const isCurrent = filePickerTarget || captureComposerTarget();
+  filePickerTarget = null;
   const files = Array.from(fileInput.files);
-  if (!files.length) {
-    hideGlobalLoading();
-    return;
-  }
-
-  for (const file of files) {
-    handleFile(file);
-  }
-
   fileInput.value = "";
-
-  // ⭐ 防止闪一下就消失
-  setTimeout(() => {
-    hideGlobalLoading();
-  }, 300);
+  void addComposerAttachments(files, isCurrent);
 };
 
+async function addComposerAttachments(files, isCurrent = captureComposerTarget()) {
+  if (!files.length || !providerCapabilityState.fileUpload) return;
+  if (!isCurrent() && (!(await requireLoginForAction()) || !isCurrent())) return;
+  if (!providerCapabilityState.fileUpload) return;
+  files.forEach(handleFile);
+}
+
 // ===== 粘贴上传（Ctrl+V）=====
-document.addEventListener("paste", async (e) => {
+document.addEventListener("paste", (e) => {
   const items = e.clipboardData.items;
   const files = [];
 
@@ -448,22 +439,8 @@ document.addEventListener("paste", async (e) => {
   }
 
   if (!files.length) return;
-
-  if (!providerCapabilityState.fileUpload) {
-    e.preventDefault();
-    return;
-  }
-
-  if (!(await requireLoginForAction())) {
-    e.preventDefault();
-    return;
-  }
-  if (!providerCapabilityState.fileUpload) {
-    e.preventDefault();
-    return;
-  }
-
-  files.forEach(handleFile);
+  e.preventDefault();
+  void addComposerAttachments(files);
 });
 
 // ===== 拖拽上传 =====
@@ -474,13 +451,9 @@ chat.addEventListener("dragover", (e) => {
   }
 });
 
-chat.addEventListener("drop", async (e) => {
+chat.addEventListener("drop", (e) => {
   e.preventDefault();
-  const files = Array.from(e.dataTransfer.files);
-  if (files.length && !providerCapabilityState.fileUpload) return;
-  if (files.length && !(await requireLoginForAction())) return;
-  if (!providerCapabilityState.fileUpload) return;
-  files.forEach(handleFile);
+  void addComposerAttachments(Array.from(e.dataTransfer.files));
 });
 function proPaymentText(key, fallback) {
   return window.SunlandProPayment?.text?.(key) || fallback;
@@ -791,7 +764,7 @@ import {
 import { renderSafeMarkdown } from './safe-markdown.js?v=20261203-markdown-2';
 import { HistorySync, HistoryConflict, linkHistoryMessage, newHistoryOperationId } from './history-sync.js?v=20261205-cloud-cache-quota';
 import {
-  conversationTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
+  conversationTurn, historyAcknowledgesTurn, historyHasTurnMessage, latestSavedFurryCard, runningGeneration, savedFurryCard,
   withStoppedFurryReplies,
 } from './conversation-turn.js?v=20261204-fcc-cards-2';
 import { HistoryVault, storedHistoryAttachments } from './history-vault.js?v=20261205-cloud-cache-quota';
@@ -1208,6 +1181,10 @@ function setSession(identity) {
   window.SunlandAchievements?.sessionChanged();
   if (previousUserId && previousUserId !== userId) {
     composerDrafts.clear();
+    restoredTurnDrafts.clear();
+    regenerationOperations.clear();
+    requestErrorsByConversation.clear();
+    lastRealSendByConversation.clear();
     composerScope = null;
     clearPendingAttachments();
     input.value = '';
@@ -1321,6 +1298,8 @@ function renderChatList() {
   const list = document.getElementById("chatList");
   if (!list) return;
 
+  const focused = document.activeElement;
+  const focusedRow = list.contains(focused) ? focused.closest(".chat-list-item")?.dataset.conversationId : null;
   list.innerHTML = "";
 
   const safeList = Array.isArray(conversations)
@@ -1348,19 +1327,23 @@ function renderChatList() {
     empty.style.textAlign = "center";
     empty.style.padding = "10px 0";
     list.appendChild(empty);
+    if (focusedRow) closeHistoryDrawer.focus({ preventScroll: true });
     return;
   }
 
+  let restoredFocus;
   filtered.forEach(c => {
     const div = document.createElement("div");
     div.className = "chat-list-item";
+    div.dataset.conversationId = conversationIdKey(c.id);
     if (conversationIdKey(c.id) === conversationIdKey(currentId)) {
       div.setAttribute("aria-current", "true");
     }
 
     const title = c.title || "新对话";
     const visibleTitle = title === "新对话" ? uiText(title) : title;
-    const titleEl = document.createElement("span");
+    const titleEl = document.createElement("button");
+    titleEl.type = "button";
     titleEl.className = "chat-list-title";
 
     if (chatSearchKeyword) {
@@ -1418,7 +1401,11 @@ function renderChatList() {
     };
 
     list.appendChild(div);
+    if (focusedRow === div.dataset.conversationId) {
+      restoredFocus = [...div.querySelectorAll("button:enabled")].find(button => button.className === focused.className) || titleEl;
+    }
   });
+  if (focusedRow) (restoredFocus || closeHistoryDrawer).focus({ preventScroll: true });
 }
 let currentId = null;
 
@@ -1793,7 +1780,7 @@ function positionModelMenu(selector, menu) {
           modelMenu.classList.remove("show");
           return;
         }
-        saveConversations();
+        saveConversations(c.id);
       }
 
       updateModelUI();
@@ -1818,16 +1805,30 @@ const sidebarApp = document.getElementById("app");
 const sidebarEl = document.getElementById("sidebar");
 const menuToggle = document.getElementById("menuToggle");
 const overlayEl = document.getElementById("sidebarOverlay");
+const closeHistoryDrawer = document.getElementById("closeHistoryDrawer");
+const sidebarBackground = sidebarApp.querySelectorAll(":scope > .header, :scope > #chat, :scope > .input-area, :scope > #modelMenu, :scope > #welcomeTools");
 const sidebarPreferenceKey = "sunland_ai_sidebar_collapsed";
 
 function setSidebarOpen(open) {
-  if (!open && sidebarEl.contains(document.activeElement)) {
-    menuToggle.focus({ preventScroll: true });
-  }
+  const modal = open && sidebarApp.dataset.sidebarLayout === "drawer";
+  const wasModal = sidebarEl.getAttribute("aria-modal") === "true";
+  const returnFocus = (!open && (wasModal || sidebarEl.contains(document.activeElement))) ||
+    (!modal && document.activeElement === closeHistoryDrawer);
   sidebarEl.inert = !open;
   sidebarEl.classList.toggle("open", open);
-  overlayEl.classList.toggle("active", open && sidebarApp.dataset.sidebarLayout === "drawer");
+  overlayEl.classList.toggle("active", modal);
   menuToggle.setAttribute("aria-expanded", String(open));
+  closeHistoryDrawer.hidden = !modal;
+  if (modal) {
+    sidebarEl.setAttribute("role", "dialog");
+    sidebarEl.setAttribute("aria-modal", "true");
+    sidebarEl.setAttribute("aria-label", menuToggle.getAttribute("aria-label"));
+  } else {
+    for (const attribute of ["role", "aria-modal", "aria-label"]) sidebarEl.removeAttribute(attribute);
+  }
+  for (const element of sidebarBackground) element.inert = modal;
+  if (modal && !wasModal) closeHistoryDrawer.focus({ preventScroll: true });
+  if (returnFocus) menuToggle.focus({ preventScroll: true });
 }
 
 function closeSidebarDrawer() {
@@ -1851,6 +1852,22 @@ menuToggle.addEventListener("click", () => {
   }
 });
 overlayEl.addEventListener("click", closeSidebarDrawer);
+closeHistoryDrawer.addEventListener("click", closeSidebarDrawer);
+document.addEventListener("keydown", event => {
+  if (sidebarEl.getAttribute("aria-modal") !== "true" || event.defaultPrevented) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeSidebarDrawer();
+  } else if (event.key === "Tab") {
+    const controls = [...sidebarEl.querySelectorAll("button:enabled, input:enabled, a[href]")]
+      .filter(control => control.getClientRects().length && getComputedStyle(control).visibility === "visible");
+    const edge = event.shiftKey ? controls[0] : controls.at(-1);
+    if (document.activeElement === edge || !sidebarEl.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+    }
+  }
+});
 installSidebarTouchScrollGuard(sidebarEl);
 updateSidebarLayout();
 document.body.classList.add("sidebar-ready");
@@ -2167,19 +2184,17 @@ async function checkLogin(options = {}) {
 
       sessionReady = true;
 
-      if (session?.userId) {
-        currentProfile = loadCachedProfile(session.userId);
-      }
-
+      if (session?.userId) currentProfile = loadCachedProfile(session.userId);
       scheduleRenderUser();
 
-      let profileRequest = Promise.resolve();
+      const profileRequest = session?.userId ? loadUserProfileFromCloud() : Promise.resolve();
+      if (!waitForUserState) profileRequest.catch(() => {});
       if (session?.userId) {
-        profileRequest = loadUserProfileFromCloud();
-        if (!waitForUserState) profileRequest.catch(() => {});
-
+        const temporary = previousUserId === session.userId
+          ? conversations.filter(record => isTemporaryChat(record.id)) : [];
+        const temporarySelection = temporary.some(record => record.id === currentId) ? currentId : null;
         const sameUserFallback = previousUserId === session.userId
-          ? conversations
+          ? conversations.filter(record => !isTemporaryChat(record.id))
           : [];
         const restored = restoreLocalConversationState({
           storage: localStorage,
@@ -2189,8 +2204,8 @@ async function checkLogin(options = {}) {
         });
 
         const vault = getHistoryVault(session.userId);
-        conversations = vault.snapshot.records.length ? vault.snapshot.records : restored.conversations;
-        currentId = vault.snapshot.currentId ?? restored.currentId;
+        conversations = [...temporary, ...(vault.snapshot.records.length ? vault.snapshot.records : restored.conversations)];
+        currentId = temporarySelection ?? vault.snapshot.currentId ?? restored.currentId;
         if (restored.status === "damaged" || restored.status === "invalid") {
           console.warn("本地会话数据无法解析，已保留可用的内存会话");
         }
@@ -2342,7 +2357,7 @@ const requestCoordinator = new RequestCoordinator({
       history = cloneRequestHistory(conversation.history);
     }
     conversations.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    saveConversations();
+    saveConversations(conversation.id);
     renderChatList();
     updateProviderCapabilityUI();
   },
@@ -2354,9 +2369,9 @@ function getVisibleRequest() {
 
 function updateRequestUiState() {
   const temporary = isTemporaryChat(currentId);
-  const nextScope = temporary ? currentId : null;
+  const nextScope = conversationIdKey(currentId);
   if (nextScope !== composerScope) {
-    if (input.value || pendingFiles.length) {
+    if (composerScope !== null && (input.value || pendingFiles.length) && !deletedConversationIds.has(composerScope)) {
       composerDrafts.set(composerScope, {text:input.value, files:pendingFiles});
     }
     const draft = composerDrafts.get(nextScope);
@@ -2391,6 +2406,19 @@ function updateRequestUiState() {
 }
 
 function stopRequest(requestContext, reason = "user") {
+  let aborted;
+  try {
+    renderStoppedRequest(requestContext, reason);
+  } catch (error) {
+    logHistoryFailure("stop-request", error);
+  } finally {
+    aborted = requestCoordinator.abort(requestContext, reason);
+    if (aborted) updateRequestUiState();
+  }
+  return aborted;
+}
+
+function renderStoppedRequest(requestContext, reason) {
   const follow = isRequestVisible(requestContext) && isNearBottom();
   if (requestContext.partialContent && requestCoordinator.canWrite(requestContext)) {
     renderCompletedDeepSeekResponse(requestContext, requestContext.partialContent, requestContext.reasoningContent);
@@ -2413,9 +2441,6 @@ function stopRequest(requestContext, reason = "user") {
   }
   renderRequestFurryCard(requestContext);
   if (follow) chat.scrollTop = chat.scrollHeight;
-  if (!requestCoordinator.abort(requestContext, reason)) return false;
-  updateRequestUiState();
-  return true;
 }
 
 function handleSendButtonIntent(e, source) {
@@ -2454,9 +2479,6 @@ if (window.PointerEvent) {
 sendBtn.addEventListener("click", (e) => {
   handleSendButtonIntent(e, "click");
 });
-let lastUserMessage = null;
-
-
 let syncTimer = null;
 
 function isTemporaryChat(id) {
@@ -2718,6 +2740,9 @@ async function syncFromCloudForUser(userId) {
           ...(restored ? { branchSelection: null, branchRestores } : {}) }, {cloudCache: true});
         conversations = [...temporary, ...next];
         currentId = selected?.id ?? null;
+        if ((!selected && current) || (selected && requestCoordinator.activeForConversation(selected.id) && current?.id !== selected.id)) {
+          updateRequestUiState();
+        }
         renderChatList();
         if (!selected && current) chatInner.replaceChildren();
         if (selected && (JSON.stringify(selected) !== old || !chatInner.hasChildNodes()) &&
@@ -2799,7 +2824,8 @@ function persistConversationStateLocally(userId) {
   return conversationsSaved && currentIdSaved;
 }
 
-function saveConversations() {
+function saveConversations(changedId) {
+  if (isTemporaryChat(changedId)) return;
   const userId = getCurrentUserId();
   if (!userId) return;
   persistConversationStateLocally(userId);
@@ -2835,13 +2861,17 @@ async function deleteConversationForCurrentUser(targetConversation) {
     const active = requestCoordinator.activeForConversation(target.id);
     if (active) stopRequest(active);
     conversations = conversations.filter(row => row !== target);
-    if (currentId === target.id) createNewChat();
+    if (currentId === target.id) {
+      clearPendingAttachments();
+      input.value = "";
+      createNewChat();
+    }
+    composerDrafts.delete(targetKey);
     renderChatList();
     return true;
   }
 
   const sync = getHistorySync(userId);
-  const targetWasCurrentAtStart = conversationIdKey(currentId) === targetKey;
   deletingConversationIds.add(targetKey);
   deletedConversationIds.add(targetKey);
   renderChatList();
@@ -2886,6 +2916,8 @@ async function deleteConversationForCurrentUser(targetConversation) {
   if (!sync.isCurrent()) return false;
 
   const targetIsCurrent = conversationIdKey(currentId) === targetKey;
+  composerDrafts.delete(targetKey);
+  regenerationOperations.delete(targetKey);
   conversations = conversations.filter(
     conversation => conversationIdKey(conversation.id) !== targetKey,
   );
@@ -2894,19 +2926,12 @@ async function deleteConversationForCurrentUser(targetConversation) {
   requestErrorsByConversation.delete(targetKey);
   stoppedFurryReplies.delete(targetKey);
 
-  const nextConversation = targetIsCurrent
-    ? conversations[0]
-    : conversations.find(
-      conversation => conversationIdKey(conversation.id) === conversationIdKey(currentId),
-    ) || conversations[0];
-  currentId = nextConversation.id;
-  history = cloneRequestHistory(nextConversation.history);
-  chatRenderVersion += 1;
-  if (targetWasCurrentAtStart || targetIsCurrent) clearPendingAttachments();
-
-  saveConversations();
-  loadChat(currentId);
+  if (targetIsCurrent || !conversations.some(row => row.id === currentId)) {
+    loadChat(conversations[0].id, { preserveSidebar: true });
+  }
   updateRequestUiState();
+  saveConversations();
+  renderChatList();
   showToast("对话已删除。");
   return true;
 }
@@ -2941,7 +2966,8 @@ function createNewChat(event, temporary = false) {
   // ⭐ 如果最新对话是空的（只有 system），直接跳转，不新建
   if (!temporary && conversations.length) {
     const latest = conversations.find(row => !isTemporaryChat(row.id));
-    if (latest && !hasConversationStarted(latest)) {
+    if (latest && !hasConversationStarted(latest) && !requestCoordinator.activeForConversation(latest.id) &&
+        !(latest.id === currentId ? input.value || pendingFiles.length : composerDrafts.has(conversationIdKey(latest.id)))) {
       void publishDeepSeekDraft(latest, userId, event);
       if (currentId !== latest.id) loadChat(latest.id, { animate: true });
       else closeSidebarDrawer();
@@ -2975,7 +3001,7 @@ function createNewChat(event, temporary = false) {
   chatInner.innerHTML = "";
   isLoadingHistory = false;
   animateEmptyChat();
-  try { saveConversations(); }
+  try { saveConversations(id); }
   catch (error) {
     if (error?.name !== "QuotaExceededError" || newChat.provider !== "deepseek") throw error;
   }
@@ -3504,11 +3530,12 @@ function checkInputModeration(text) {
   return null;
 }
 
-function refuseModeratedInput(result) {
+function refuseModeratedInput(result, conversationId) {
   console.warn("前端审核拦截:", result);
   showToast("内容未通过审核，请修改后再发送");
+  if (currentId !== conversationId) return;
   addMessage(uiText(MODERATION_REFUSAL_TEXT), "ai");
-  if (!window._isMobile) input.focus();
+  if (!window._isMobile && !input.closest("[inert]")) input.focus();
 }
 
 /**
@@ -3607,7 +3634,7 @@ async function scheduleManagedTitle(requestContext, content) {
   }
 }
 
-const restoredTurnDrafts = new Set();
+const restoredTurnDrafts = new Map();
 
 function persistTurnDraft(requestContext, text) {
   const { turn, userId, conversationId } = requestContext;
@@ -3617,30 +3644,36 @@ function persistTurnDraft(requestContext, text) {
   if (text === null && vault.getTurnDraft(id)?.requestId !== turn.requestId) return;
   vault.updateTurnDraft(id, text === null ? null : {
     requestId: turn.requestId, messageId: turn.wire.message_id, parentId: turn.wire.parent_id, text,
+    ...(turn.wire.has_attachments ? { hasAttachments: true } : {}),
   });
   restoredTurnDrafts.delete(turn.requestId);
 }
 
 function restoreTurnDraft(conversation) {
   const owner = getCurrentUserId();
-  if (!owner || !belongsToCurrentConversationNamespace(conversation, owner)) return;
+  if (!owner || isTemporaryChat(conversation.id) || !belongsToCurrentConversationNamespace(conversation, owner)) return;
   const vault = getHistoryVault(owner);
   const draft = vault.getTurnDraft(String(conversation.id));
   if (!draft) return;
   if (historyHasTurnMessage(conversation, draft.messageId)) {
-    if (currentId === conversation.id && restoredTurnDrafts.has(draft.requestId) && input.value === draft.text) {
+    const files = restoredTurnDrafts.get(draft.requestId);
+    if (currentId === conversation.id && files && input.value === draft.text &&
+        pendingFiles.length === files.length && pendingFiles.every((file, index) => file === files[index])) {
       input.value = "";
+      clearPendingAttachments();
       input.dispatchEvent(new Event("input"));
     }
     try { persistTurnDraft({ userId: owner, conversationId: conversation.id, turn: draft }, null); }
     catch (error) { logHistoryFailure("turn-draft-cleanup", error); }
     return;
   }
-  if (input.value || !draft.text || restoredTurnDrafts.has(draft.requestId)) return;
+  if (input.value || pendingFiles.length || !draft.text || restoredTurnDrafts.has(draft.requestId)) return;
   input.value = draft.text;
   input.dispatchEvent(new Event("input"));
-  restoredTurnDrafts.add(draft.requestId);
+  restoredTurnDrafts.set(draft.requestId, []);
 }
+
+const regenerationOperations = new Map();
 
 function addCanonicalRegenerateButton(conversation) {
   if (!conversation.authority || conversation.recoveryReadOnly || conversation.provider !== "deepseek") return;
@@ -3665,25 +3698,43 @@ function addCanonicalRegenerateButton(conversation) {
   bubble.append(wrapper);
   button.onclick = async () => {
     const owner = getCurrentUserId();
-    if (!owner || currentId !== conversation.id || !belongsToCurrentConversationNamespace(conversation, owner) ||
+    const latest = conversations.find(row => row.id === conversation.id);
+    const replaceId = lastAssistant.id ?? lastAssistant.message_id;
+    const latestAnswer = latest?.history.at(-1);
+    if (!owner || currentId !== conversation.id || !latest?.authority || latest.recoveryReadOnly ||
+        !replaceId || (latestAnswer?.id ?? latestAnswer?.message_id) !== replaceId || runningGeneration(latest) ||
+        !belongsToCurrentConversationNamespace(latest, owner) ||
         requestCoordinator.activeForConversation(conversation.id)) return;
-    const turn = conversationTurn(conversation, { id: newHistoryOperationId(), replace: lastAssistant });
+    const key = conversationIdKey(conversation.id);
+    const previous = regenerationOperations.get(key);
+    const previousFailed = latest.generation?.id === previous?.id &&
+      ["failed", "cancelled", "expired"].includes(latest.generation?.state);
+    const operation = previous && previous.replaceId === replaceId && !previousFailed
+      ? previous : { id: newHistoryOperationId(), replaceId, webSearch: webSearchEnabled };
+    const { id } = operation;
+    const turn = conversationTurn(latest, { id, replace: latestAnswer });
     if (!turn) return;
-    const context = requestCoordinator.begin({ conversation, identity: getCurrentVerifiedIdentity(), userId: owner,
-      providerId: "deepseek", model: conversation.model, deep: Boolean(getAssistantReasoning(lastAssistant)),
-      history: conversation.history.slice(0, -1) });
+    const context = requestCoordinator.begin({ conversation: latest, identity: getCurrentVerifiedIdentity(), userId: owner,
+      providerId: "deepseek", model: latest.model, deep: Boolean(getAssistantReasoning(latestAnswer)),
+      history: latest.history.slice(0, -1) });
     if (!context) return;
+    regenerationOperations.set(key, operation);
     context.turn = turn;
-    context.webSearch = webSearchEnabled;
-    context.bubble = bubble;
+    context.webSearch = operation.webSearch;
+    requestErrorsByConversation.delete(key);
+    clearChatErrorNotices(chatInner);
+    wrapper.remove();
+    addMessage("", "ai", {thinking:true, deepThinking:context.deep});
+    context.bubble = chatInner.lastElementChild?.querySelector(".bubble");
     updateRequestUiState();
     try { await runDeepSeekRequest(context); }
     finally {
       requestCoordinator.finish(context);
-      if (getCurrentUserId() === owner) {
+      if (getCurrentUserId() === owner && context.sessionGeneration === sessionGeneration) {
         scheduleHistorySync(owner);
         updateRequestUiState();
-        if (!turn.accepted && currentId === conversation.id) loadChat(conversation.id, { preserveSidebar: true });
+        if ((!turn.accepted || context.status === "aborted" || requestErrorsByConversation.has(key)) &&
+            currentId === conversation.id) loadChat(conversation.id, { preserveSidebar: true });
       }
     }
   };
@@ -3856,17 +3907,17 @@ function acceptServerTurn(requestContext) {
 async function confirmServerTurnFromHistory(requestContext) {
   const { turn, userId } = requestContext;
   const isCurrent = () => requestContext.sessionGeneration === sessionGeneration && getCurrentUserId() === userId;
-  if (!turn?.draft || !isCurrent()) return false;
+  if (!turn || !isCurrent()) return false;
   try {
     const sync = getHistorySync(userId);
     return await sync.enqueue(async () => {
-      const hasMessage = () => {
+      const acknowledged = () => {
         const record = sync.state.incoming[turn.wire.id] ?? sync.state.bases[turn.wire.id];
-        return record?.authority && historyHasTurnMessage(record, turn.wire.message_id);
+        return historyAcknowledgesTurn(record, turn);
       };
       if (!isCurrent() || !sync.isCurrent()) return false;
-      if (!hasMessage()) await sync.pullDeltas({ deferPersist: true });
-      if (!isCurrent() || !sync.isCurrent() || !hasMessage()) return false;
+      if (!acknowledged()) await sync.pullDeltas({ deferPersist: true });
+      if (!isCurrent() || !sync.isCurrent() || !acknowledged()) return false;
       acceptServerTurn(requestContext);
       return true;
     });
@@ -3965,7 +4016,7 @@ async function runDeepSeekRequest(requestContext) {
         images: requestContext.visionImages,
         prompt: requestContext.visionPrompt,
       });
-      checkReceiptOnExit = Boolean(serverTurn?.draft);
+      checkReceiptOnExit = Boolean(serverTurn);
       const res = await apiFetch({
         model: requestContext.visionImages?.length
           ? DEEPSEEK_VISION_MODEL
@@ -3992,18 +4043,33 @@ async function runDeepSeekRequest(requestContext) {
       }, false, requestContext.controller.signal, requestContext.traceContext, serverTurn ? {
         userId: requestContext.userId, token: getVerifiedToken(requestContext.identity), background: true,
       } : null);
-      if (!res) return;
+      if (!res) {
+        if (serverTurn?.wire.mode === "regenerate") throw new Error("TURN_NOT_ACKNOWLEDGED");
+        return;
+      }
       requestContext.traceId = observeTraceResponse("api-worker", res, requestContext.traceId);
       if (abortMissingTarget(requestContext)) return;
 
-      if (serverTurn && res.headers.get("x-conversation-turn") === quotaRequestId) {
+      if (serverTurn && res.status !== 409 && res.headers.get("x-conversation-turn") === quotaRequestId) {
         acceptServerTurn(requestContext);
       }
 
       if (!res.ok) {
         if (serverTurn && res.status === 409) {
           const issue = (await res.clone().json().catch(() => null))?.error;
-          if (["CONVERSATION_BUSY", "HISTORY_STALE", "TURN_DUPLICATE"].includes(issue)) return;
+          const message = {
+            CONVERSATION_BUSY: "此对话正在生成回复，稍后可查看同步结果。",
+            HISTORY_STALE: "对话已在其他位置更新，正在同步最新记录。",
+            TURN_DUPLICATE: "这次请求已提交，正在同步结果。",
+          }[issue];
+          if (typeof message === "string") {
+            checkReceiptOnExit = issue === "TURN_DUPLICATE";
+            if (serverTurn.wire.mode === "regenerate" && !checkReceiptOnExit) {
+              regenerationOperations.delete(conversationIdKey(requestContext.conversationId));
+            }
+            renderRequestError(requestContext, uiText(message));
+            return;
+          }
         }
         const classified = await classifyAiResponseError(res);
         if (classified.showLimitModal && currentId === requestContext.conversationId) {
@@ -4252,12 +4318,19 @@ async function runDeepSeekRequest(requestContext) {
       if (requestContext.controller.signal.aborted || err?.name === "AbortError") return;
       const follow = isRequestVisible(requestContext) && isNearBottom();
       if (serverTurn) {
+        if (checkReceiptOnExit && !serverTurn.accepted) {
+          checkReceiptOnExit = false;
+          await confirmServerTurnFromHistory(requestContext);
+        }
         if (requestCoordinator.canWrite(requestContext)) {
           rememberStoppedFurryReply(requestContext);
           if (fullText) renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
           renderRequestFurryCard(requestContext);
           if (follow) chat.scrollTop = chat.scrollHeight;
-          renderRequestError(requestContext, uiText("请求异常，请稍后重试"), { preserveResponse: Boolean(fullText || requestContext.furryCard) });
+          const message = serverTurn.wire.mode === "regenerate"
+            ? "暂时无法确认重新生成结果，已保留原回答并同步记录。"
+            : "请求异常，请稍后重试";
+          renderRequestError(requestContext, uiText(message), { preserveResponse: Boolean(fullText || requestContext.furryCard) });
         }
         return;
       }
@@ -4275,7 +4348,7 @@ async function runDeepSeekRequest(requestContext) {
         });
         return;
       }
-      if (!requestContext.nativeFurry && window._isMobile && attempt < 2 && requestCoordinator.canWrite(requestContext)) {
+      if (!requestContext.regenerationId && !requestContext.nativeFurry && window._isMobile && attempt < 2 && requestCoordinator.canWrite(requestContext)) {
         console.warn("移动端自动重试一次...");
         if (isRequestVisible(requestContext)) {
           if (requestContext.deep) {
@@ -4316,54 +4389,46 @@ async function runDeepSeekRequest(requestContext) {
 const lastRealSendByConversation = new Map();
 
 async function send() {
-  if (pendingFiles.length > 0) showGlobalLoading();
-  const now = Date.now();
-  if (window._lastSendTime && now - window._lastSendTime < 800) console.warn("发送过快");
-  window._lastSendTime = now;
+  const generation = sessionGeneration;
+  const ownerAtClick = localStorage.getItem("token") === sessionToken ? session?.userId : null;
+  const originalId = currentId;
+  const scope = conversationIdKey(originalId);
+  const composerDraft = input.value;
+  const attachments = [...pendingFiles];
+  const selectedModel = selectedCatalogModel(conversations.find(row => row.id === originalId));
+  const deepAtClick = deepMode;
+  const searchAtClick = webSearchEnabled;
+  const isCurrent = () => generation === sessionGeneration && ownerAtClick === getCurrentUserId();
+  if (!(await requireLoginForAction()) || !ownerAtClick || !isCurrent()) return;
 
-  if (!(await requireLoginForAction())) {
-    hideGlobalLoading();
-    return;
-  }
-
-  let sendingConversation = conversations.find(x => x.id === currentId);
-  if (!sendingConversation || sendingConversation.recoveryReadOnly) {
-    hideGlobalLoading();
-    return;
-  }
+  let sendingConversation = conversations.find(row => row.id === originalId);
+  if (!sendingConversation || sendingConversation.recoveryReadOnly) return;
   if (isConversationDeleting(sendingConversation)) {
     showToast("正在删除这个对话，请稍候。");
-    hideGlobalLoading();
     return;
   }
   if (requestCoordinator.activeForConversation(sendingConversation.id)) {
     console.warn("当前会话已有请求，跳过重复发送");
-    hideGlobalLoading();
     return;
   }
 
-  const selectedModel = selectedCatalogModel(sendingConversation);
   if (modelCatalogLoading || modelCatalogFailed || !availableFor(selectedModel, isActivated)) {
     showToast("当前模型不可用，请重新选择");
-    hideGlobalLoading();
     return;
   }
 
-  const generation = sessionGeneration;
   const currentIdentity = getCurrentVerifiedIdentity();
   const verifiedUserId = getVerifiedUserId(currentIdentity);
-  if (!currentIdentity || !verifiedUserId || !isSupportedProviderId(sendingConversation.provider)) {
+  if (!currentIdentity || !verifiedUserId || !isSupportedProviderId(sendingConversation.provider) ||
+      selectedModel.provider !== sendingConversation.provider) {
     showToast(SUNLAND_LOGIN_STATE_MESSAGE);
-    hideGlobalLoading();
     return;
   }
   if (sendingConversation.userId != null && sendingConversation.userId !== verifiedUserId) {
     showToast(SUNLAND_LOGIN_STATE_MESSAGE);
-    hideGlobalLoading();
     return;
   }
 
-  const composerDraft = input.value;
   const text = composerDraft.trim();
   const isSunlandConversation = sendingConversation.provider === "sunland";
   const previousFurryCard = latestSavedFurryCard(sendingConversation.history, uiText);
@@ -4379,25 +4444,14 @@ async function send() {
     text,
     furryHistory,
   );
-  if (isSunlandConversation && pendingFiles.length) {
-    clearPendingAttachments();
-    updateProviderCapabilityUI();
-  }
-  const files = isSunlandConversation ? [] : [...pendingFiles];
+  const files = isSunlandConversation ? [] : attachments;
   if (!text && files.length === 0) {
     showToast("好像还没有输入内容呢，可以跟我说点什么。");
-    hideGlobalLoading();
-    return;
-  }
-  if (isSunlandConversation && !text) {
-    showToast("好像还没有输入内容呢，可以跟我说点什么。");
-    hideGlobalLoading();
     return;
   }
   const moderationResult = checkInputModeration([text, ...files.map(file => file.name)].join(" "));
   if (moderationResult) {
-    refuseModeratedInput(moderationResult);
-    hideGlobalLoading();
+    refuseModeratedInput(moderationResult, originalId);
     return;
   }
 
@@ -4405,8 +4459,7 @@ async function send() {
     sendingConversation?.provider === "sunland" &&
     !isSameUserIdentity(verifiedUserId, sendingConversation.userId)
   ) {
-    addMessage(uiText(SUNLAND_LOGIN_STATE_MESSAGE), "ai");
-    hideGlobalLoading();
+    showToast(SUNLAND_LOGIN_STATE_MESSAGE);
     return;
   }
 
@@ -4414,59 +4467,60 @@ async function send() {
   // 在首次发送时补齐所有者，后续请求即可执行同样的身份绑定校验。
   if (sendingConversation.provider === "deepseek" && sendingConversation.userId == null) {
     sendingConversation.userId = verifiedUserId;
-    saveConversations();
+    saveConversations(originalId);
   }
 
   const useServerTurn = !isSunlandConversation && !isTemporaryChat(sendingConversation.id) &&
     (sendingConversation.authority || (!furrySearchRequired && !furryContextFollowUp));
   if (useServerTurn && !sendingConversation.authority && hasConversationStarted(sendingConversation)) {
-    const originalId = sendingConversation.id;
     await syncFromCloud();
-    if (generation !== sessionGeneration || getCurrentUserId() !== verifiedUserId || currentId !== originalId) return;
+    if (!isCurrent()) return;
     const refreshed = conversations.find(item => item.id === originalId);
     const sync = getHistorySync(verifiedUserId);
     if (!refreshed || refreshed.provider !== "deepseek" || !sync.state.bases[String(originalId)]) {
-      hideGlobalLoading();
       return;
     }
     sendingConversation = refreshed;
   }
-  const requestDeepMode = !isSunlandConversation && deepMode;
+  const requestDeepMode = !isSunlandConversation && deepAtClick;
   if (requestDeepMode && window.SunlandProPayment?.getState().state === "UNKNOWN") {
     showToast(proPaymentText("statusUnavailable", "暂时无法检查到账，请稍后重试。"));
-    hideGlobalLoading();
     return;
   }
   if (requestDeepMode && !isActivated) {
-    deepMode = false;
-    updateDeepButton();
+    if (currentId === originalId) {
+      deepMode = false;
+      updateDeepButton();
+    }
     showProRequiredModal();
-    hideGlobalLoading();
     return;
   }
 
   const lastSentAt = lastRealSendByConversation.get(sendingConversation.id) || 0;
   if (Date.now() - lastSentAt < 800) {
     showToast("操作太快了，慢一点");
-    hideGlobalLoading();
     return;
   }
   let visionImages = [];
   try {
     visionImages = await Promise.all(files.map(file => prepareChatImage(file)));
-    if (generation !== sessionGeneration || getCurrentUserId() !== verifiedUserId) return;
   } catch (error) {
-    if (generation !== sessionGeneration || getCurrentUserId() !== verifiedUserId) return;
+    if (!isCurrent()) return;
     const message = error?.code === "IMAGE_TOO_LARGE"
       ? "图片太大，请选择 8MB 内的图片"
       : error?.code === "IMAGE_SIGNATURE_INVALID"
         ? "文件格式异常，请重新选择图片"
         : "图片读取失败";
     showToast(uiText(message));
-    hideGlobalLoading();
     return;
   }
-  lastRealSendByConversation.set(sendingConversation.id, Date.now());
+  if (currentId === originalId) await currentChatRender;
+  if (!isCurrent() || deletedConversationIds.has(scope) || requestCoordinator.activeForConversation(originalId) ||
+      Date.now() - (lastRealSendByConversation.get(originalId) || 0) < 800) return;
+  const latest = conversations.find(row => row.id === originalId);
+  if (!latest || latest.recoveryReadOnly || !belongsToCurrentConversationNamespace(latest, verifiedUserId) ||
+      latest.provider !== sendingConversation.provider) return;
+  sendingConversation = latest;
 
   const visionPrompt = text || uiText("请描述并分析这张图片。");
 
@@ -4484,17 +4538,15 @@ async function send() {
     history: sendingConversation.history,
     diagnostics,
   });
-  if (!requestContext) {
-    hideGlobalLoading();
-    return;
-  }
+  if (!requestContext) return;
+  lastRealSendByConversation.set(originalId, Date.now());
 
   requestContext.traceContext = createTraceContext();
   requestContext.nativeFurry = nativeFurry || Boolean(useServerTurn && (furrySearchRequired || furryContextFollowUp));
   requestContext.traceId = requestContext.traceContext?.traceId ?? null;
   requestContext.canRecordDiagnostics = () =>
     requestCoordinator.canWrite(requestContext);
-  requestContext.webSearch = webSearchEnabled && !isSunlandConversation && !visionImages.length;
+  requestContext.webSearch = searchAtClick && !isSunlandConversation && !visionImages.length;
   requestContext.userText = visionPrompt;
   requestContext.visionImages = visionImages;
   requestContext.visionPrompt = visionPrompt;
@@ -4502,16 +4554,20 @@ async function send() {
   requestContext.partialContent = "";
   updateRequestUiState();
 
+  let consumedDraft = false;
   try {
     if (useServerTurn) {
       const previous = getHistoryVault(verifiedUserId).getTurnDraft(String(sendingConversation.id));
       let turn = conversationTurn(sendingConversation, { id: requestContext.requestId, model: selectedModel.modelName,
         message: { content: visionPrompt }, hasAttachments: Boolean(visionImages.length) });
       if (!turn) return;
-      // Reuse an uncertain send only for its identical text and causal parent.
-      if (!visionImages.length && previous?.text === composerDraft && previous.parentId === turn.wire.parent_id) {
+      const previousFiles = restoredTurnDrafts.get(previous?.requestId);
+      const sameFiles = previous?.hasAttachments
+        ? previousFiles?.length === files.length && files.every((file, index) => file === previousFiles[index])
+        : !files.length;
+      if (sameFiles && previous?.text === composerDraft && previous.parentId === turn.wire.parent_id) {
         turn = conversationTurn(sendingConversation, { id: previous.requestId, model: selectedModel.modelName,
-          message: { content: visionPrompt } });
+          message: { content: visionPrompt }, hasAttachments: Boolean(visionImages.length) });
       }
       turn.draft = { text };
       turn.autoTitle = !sendingConversation.title || sendingConversation.title === "新对话";
@@ -4535,6 +4591,18 @@ async function send() {
     if (requestContext.turn) {
       requestContext.history = [...requestContext.history, persistedUserMessage];
     } else if (!appendRequestMessage(requestContext, persistedUserMessage)) return;
+
+    const visible = composerScope === scope;
+    const saved = visible ? {text:input.value, files:pendingFiles} : composerDrafts.get(scope);
+    if (saved?.text === composerDraft && saved.files.length === attachments.length &&
+        saved.files.every((file, index) => file === attachments[index])) {
+      if (visible) {
+        input.value = "";
+        clearPendingAttachments();
+        input.dispatchEvent(new Event("input"));
+      } else composerDrafts.delete(scope);
+      consumedDraft = true;
+    }
 
     requestContext.furryContext = furryContextFollowUp ? previousFurryCard : null;
     requestContext.furryContextActive = Boolean(requestContext.furryContext);
@@ -4574,23 +4642,17 @@ async function send() {
     const target = requestCoordinator.target(requestContext);
     if (!requestContext.turn && target?.title === "新对话") {
       target.title = visionPrompt.length > 15 ? visionPrompt.slice(0, 15) + "…" : visionPrompt;
-      saveConversations();
+      saveConversations(target.id);
       renderChatList();
     }
 
-    lastUserMessage = visionPrompt;
-    if (currentId === requestContext.conversationId && input.value === composerDraft) input.value = "";
-    if (currentId === requestContext.conversationId && pendingFiles.length === files.length &&
-        pendingFiles.every((file,index) => file === files[index])) clearPendingAttachments();
-    input.style.height = "auto";
     if (currentId === requestContext.conversationId) {
       requestErrorsByConversation.delete(conversationIdKey(requestContext.conversationId));
       clearChatErrorNotices(chatInner);
-      addMessage("", "ai", {
-        thinking: true,
-        deepThinking: requestContext.deep,
-      });
-      requestContext.bubble = chatInner.lastElementChild?.querySelector(".bubble") ?? null;
+      if (!isRequestVisible(requestContext)) {
+        addMessage("", "ai", { thinking: true, deepThinking: requestContext.deep });
+        requestContext.bubble = chatInner.lastElementChild?.querySelector(".bubble") ?? null;
+      }
     }
 
     window._isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -4606,7 +4668,7 @@ async function send() {
       renderRequestError(requestContext, message);
     }
   } finally {
-    if (generation !== sessionGeneration || getCurrentUserId() !== verifiedUserId) return;
+    if (!isCurrent()) return;
     if (requestContext.furryCard && !requestContext.furryCardRendered && isRequestVisible(requestContext)) {
       const follow = isNearBottom();
       renderRequestFurryCard(requestContext);
@@ -4619,17 +4681,26 @@ async function send() {
        (requestContext.turn && !requestContext.turn.accepted))
     );
     requestCoordinator.finish(requestContext);
-    scheduleHistorySync(verifiedUserId);
+    if (!isTemporaryChat(originalId)) scheduleHistorySync(verifiedUserId);
     updateRequestUiState();
-    if (requestCoordinator.size === 0) hideGlobalLoading();
-    if (shouldReload && conversations.some(item => item.id === requestContext.conversationId)) {
-      if (requestContext.turn && !requestContext.turn.accepted && !pendingFiles.length && files.length) {
-        for (const file of files) handleFile(file);
+    if (consumedDraft && requestContext.turn && !requestContext.turn.accepted &&
+        !deletedConversationIds.has(scope) && conversations.some(item => item.id === originalId)) {
+      if (composerScope === scope) {
+        if (!input.value && !pendingFiles.length) {
+          input.value = composerDraft;
+          files.forEach(handleFile);
+          input.dispatchEvent(new Event("input"));
+          restoredTurnDrafts.set(requestContext.turn.requestId, files);
+        }
+      } else if (!composerDrafts.has(scope)) {
+        composerDrafts.set(scope, {text:composerDraft, files});
+        restoredTurnDrafts.set(requestContext.turn.requestId, files);
       }
-      loadChat(requestContext.conversationId);
     }
-    if (!window._isMobile && !sendingLock) input.focus();
-    input.style.height = "auto";
+    if (shouldReload && conversations.some(item => item.id === requestContext.conversationId)) {
+      loadChat(requestContext.conversationId, { preserveSidebar: true });
+    }
+    if (currentId === originalId && !window._isMobile && !sendingLock && document.activeElement === sendBtn) input.focus();
   }
 }
 
@@ -4641,7 +4712,7 @@ input.addEventListener("keydown", e => {
 });
 
 window.addEventListener("load", () => {
-  if (!window._isMobile) input.focus();
+  if (!window._isMobile && !input.closest("[inert]")) input.focus();
 });
 window.addEventListener("pagehide", () => {
   void sunlandDiagnosticsRuntime.flush();

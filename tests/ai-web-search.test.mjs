@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { classifyAiResponseError } from '../ai/ai-request-errors.js';
-import { historyHasTurnMessage } from '../ai/conversation-turn.js';
+import { historyAcknowledgesTurn } from '../ai/conversation-turn.js';
 
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 const app = read('../ai/app.js');
@@ -55,6 +55,7 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
   const deps = {
     sessionGeneration: 0, window: { _isMobile: mobile }, document: dom.window.document,
     stoppedFurryReplies: new Map(),
+    regenerationOperations: new Map(),
     locationSupported: () => Boolean(position), isTemporaryChat: () => false,
     locateDevice: async (_precision, {onStatus}) => { onStatus('locating'); return position; },
     authenticatedFetch: async (_, init) => { submissions.push(JSON.parse(init.body)); },
@@ -76,7 +77,7 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
     ensureReasoningDisclosure: noop, ensureAssistantContent: x => x,
     renderSafeMarkdown: (target, text) => { target.textContent = text; },
     isNearBottom: () => false, chat: {}, getHistorySync: () => historySync,
-    historyHasTurnMessage, logHistoryFailure: noop,
+    historyAcknowledgesTurn, logHistoryFailure: noop,
     createAssistantHistoryMessage: (content, reasoning) => ({ role: 'assistant', content, reasoning }),
     appendRequestMessage: (_, message) => { messages.push(message); return true; },
     renderCompletedDeepSeekResponse: (_, content) => completedReplies.push(content), scheduleRequestTitle: noop, scheduleManagedTitle: noop,
@@ -407,15 +408,40 @@ test('changing accounts during receipt confirmation leaves the old draft and str
 });
 
 test('authoritative stale, busy, and duplicate responses never auto-retry or discard the draft', async () => {
-  for (const error of ['CONVERSATION_BUSY', 'HISTORY_STALE', 'TURN_DUPLICATE']) {
+  for (const [error, notice] of Object.entries({
+    CONVERSATION_BUSY: '此对话正在生成回复，稍后可查看同步结果。',
+    HISTORY_STALE: '对话已在其他位置更新，正在同步最新记录。',
+    TURN_DUPLICATE: '这次请求已提交，正在同步结果。',
+  })) {
     const turn = makeServerTurn();
     const h = requestHarness({ turn, response: Response.json({ error }, { status: 409 }), mobile: true });
     await h.run();
     assert.equal(h.requests.length, 1);
     assert.deepEqual(h.messages, []);
     assert.deepEqual(h.drafts, []);
-    assert.deepEqual(h.errors, []);
+    assert.deepEqual(h.errors, [notice]);
     assert.equal(turn.accepted, undefined);
+  }
+});
+
+test('regeneration without a receipt requires its generation id or assistant id, never the original user message', async () => {
+  const original = [{ id: 'user-original', role: 'user' }, { id: 'assistant-original', role: 'assistant' }];
+  for (const evidence of ['generation', 'branch', 'unrelated', 'lost-response']) {
+    const turn = { requestId: 'regen-7', wire: { id: '7', mode: 'regenerate', parent_id: original[0].id, replace_id: original[1].id } };
+    const cloudTurn = { authority: true, history: original,
+      generation: { id: evidence === 'generation' ? turn.requestId : 'another-operation' },
+      ...(evidence === 'branch' ? { history_branches: [[original[0], { id: 'assistant-regen-7', role: 'assistant' }]] } : {}),
+    };
+    const response = evidence === 'lost-response' ? null : streamResponse([answer, '[DONE]']);
+    const h = requestHarness({ turn, response, cloudTurn, mobile: true });
+    await h.run();
+    const accepted = evidence === 'generation' || evidence === 'branch';
+    assert.equal(h.historyReads(), 1);
+    assert.equal(Boolean(turn.accepted), accepted);
+    assert.deepEqual(h.completedReplies, accepted ? ['正常回复'] : []);
+    assert.deepEqual(h.errors, accepted ? [] : ['暂时无法确认重新生成结果，已保留原回答并同步记录。']);
+    assert.deepEqual(h.drafts, []);
+    assert.equal(h.requests.length, 1);
   }
 });
 

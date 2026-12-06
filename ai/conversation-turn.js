@@ -27,6 +27,15 @@ export function historyHasTurnMessage(conversation, id) {
     .some(path => Array.isArray(path) && path.some(message => messageId(message) === id));
 }
 
+export function historyAcknowledgesTurn(conversation, turn) {
+  if (!conversation?.authority || !turn.requestId) return false;
+  if (conversation.generation?.id === turn.requestId) return true;
+  if (turn.wire.mode === 'regenerate') {
+    return historyHasTurnMessage(conversation, 'assistant-' + turn.requestId);
+  }
+  return historyHasTurnMessage(conversation, turn.wire.message_id);
+}
+
 export function runningGeneration(conversation) {
   const generation = conversation?.generation;
   return generation?.state === 'running' && typeof generation.id === 'string' &&

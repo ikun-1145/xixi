@@ -122,6 +122,40 @@ test("Pro payment monitoring does not interrupt either entry page with an unpaid
   assert.doesNotMatch(settings, /onTimeout:\s*\(/);
 });
 
+test("settings renders the three membership tiers with the shared Traditional Chinese locale", () => {
+  const settings = readFileSync(new URL("../ai_settings.html", import.meta.url), "utf8");
+  const { window } = new JSDOM(settings, { url: "https://example.test", runScripts: "outside-only" });
+  try {
+    window.localStorage.setItem("lang", "zh-Hant");
+    for (const file of ["site-i18n-extra.js", "site-i18n.js"]) {
+      window.eval(readFileSync(new URL(`../p/js/${file}`, import.meta.url), "utf8"));
+    }
+    assert.equal(window.SiteI18n.getLanguage(), "zh-Hant");
+    window.SunlandProPayment = { text: key => ({ timedPro: "限時 Pro", remaining: "剩餘", expires: "到期" })[key] };
+    window.updateProSupportLink = () => {};
+    const start = settings.indexOf("    function renderActivated()");
+    const end = settings.indexOf("    window.SunlandProPayment.subscribe(renderSettingsMembership)");
+    const render = window.eval(`${settings.slice(start, end)}\nrenderSettingsMembership;`);
+    const value = selector => window.document.querySelector(selector).textContent;
+    render({ state: "FREE", userId: "settings-test-user" });
+    assert.equal(value("#heroBadge"), "免費使用者");
+    assert.equal(value("#membershipUsageTitle"), "今日用量");
+    assert.match(value("#membershipUsage"), /剩餘次數/);
+    assert.equal(value("#settingsPurchasePro"), "購買 Pro");
+
+    const expires = Date.now() + 60_000;
+    render({ state: "PRO", userId: "settings-test-user", proExpiresAt: new Date(expires).toISOString(), timedDeadline: expires });
+    assert.equal(value("#heroBadge"), "限時 Pro");
+    assert.match(value("#membershipUsage"), /有效期間內不限對話次數/);
+    assert.equal(value("#settingsPurchasePro"), "升級為永久 Pro");
+
+    render({ state: "PRO", userId: "settings-test-user" });
+    assert.equal(value("#heroBadge"), "Pro 會員");
+    assert.match(value("#membershipUsage"), /不限對話次數/);
+    assert.equal(value("#proCard .activated-text"), "已擁有永久 Pro");
+  } finally { window.close(); }
+});
+
 test("checkout shows progress while identity is pending and times out without late navigation", async () => {
   let resolveToken;
   const { api, opened, saved, expire } = loadPaymentModule({

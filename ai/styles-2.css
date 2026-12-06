@@ -470,6 +470,13 @@ body.night #newChatBtn {
 #chatList .chat-list-title {
   flex: 1;
   min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  padding: 2px;
+  cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

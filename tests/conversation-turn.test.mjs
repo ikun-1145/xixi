@@ -174,6 +174,7 @@ test('the same unaccepted turn restores its draft again on the next send attempt
   const conversation = { id: 'thread', accepted: false };
   const context = vm.createContext({
     Event, input, currentId: conversation.id, getCurrentUserId: () => 'owner',
+    pendingFiles: [], isTemporaryChat: () => false, clearPendingAttachments: () => {},
     belongsToCurrentConversationNamespace: () => true, getHistoryVault: () => vault,
     historyHasTurnMessage: record => record.accepted, logHistoryFailure: (_, error) => { throw error; },
   });
