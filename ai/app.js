@@ -2190,24 +2190,33 @@ async function checkLogin(options = {}) {
       const profileRequest = session?.userId ? loadUserProfileFromCloud() : Promise.resolve();
       if (!waitForUserState) profileRequest.catch(() => {});
       if (session?.userId) {
-        const temporary = previousUserId === session.userId
-          ? conversations.filter(record => isTemporaryChat(record.id)) : [];
-        const temporarySelection = temporary.some(record => record.id === currentId) ? currentId : null;
-        const sameUserFallback = previousUserId === session.userId
-          ? conversations.filter(record => !isTemporaryChat(record.id))
-          : [];
-        const restored = restoreLocalConversationState({
-          storage: localStorage,
-          userId: session.userId,
-          fallbackConversations: sameUserFallback,
-          fallbackCurrentId: previousUserId === session.userId ? currentId : null,
-        });
+        const sameUser = previousUserId === session.userId;
+        const keepCurrentChat = skipChatReload && sameUser && conversations.some(record => record.id === currentId);
+        if (!keepCurrentChat) {
+          const temporary = sameUser ? conversations.filter(record => isTemporaryChat(record.id)) : [];
+          const temporarySelection = temporary.some(record => record.id === currentId) ? currentId : null;
+          const restored = restoreLocalConversationState({
+            storage: localStorage,
+            userId: session.userId,
+            fallbackConversations: sameUser ? conversations.filter(record => !isTemporaryChat(record.id)) : [],
+            fallbackCurrentId: sameUser ? currentId : null,
+          });
 
-        const vault = getHistoryVault(session.userId);
-        conversations = [...temporary, ...(vault.snapshot.records.length ? vault.snapshot.records : restored.conversations)];
-        currentId = temporarySelection ?? vault.snapshot.currentId ?? restored.currentId;
-        if (restored.status === "damaged" || restored.status === "invalid") {
-          console.warn("本地会话数据无法解析，已保留可用的内存会话");
+          const vault = getHistoryVault(session.userId);
+          conversations = [...temporary, ...(vault.snapshot.records.length ? vault.snapshot.records : restored.conversations)];
+          const selectedId = temporarySelection ?? vault.snapshot.currentId ?? restored.currentId;
+          if (restored.status === "damaged" || restored.status === "invalid") {
+            console.warn("本地会话数据无法解析，已保留可用的内存会话");
+          }
+          if (conversations.length) {
+            const firstId = conversations[0].id;
+            if (conversations.some(record => record.id === selectedId)) loadChat(selectedId);
+            else loadChat(firstId);
+          } else if (currentId !== null) {
+            currentId = null;
+            updateRequestUiState();
+            chatInner.replaceChildren();
+          }
         }
 
         if (!skipCloudSync) void syncFromCloud();
@@ -2231,16 +2240,6 @@ async function checkLogin(options = {}) {
         scheduleRenderUser();
       }
 
-      if (!skipChatReload && conversations.length) {
-        const firstId = conversations[0].id;
-        const exists = conversations.find(c => c.id === currentId);
-
-        if (!currentId || !exists) {
-          loadChat(firstId);
-        } else {
-          loadChat(currentId);
-        }
-      }
       updateProviderCapabilityUI();
     } catch (e) {
       if (!isSessionStateCurrent(state)) return;
@@ -2371,14 +2370,16 @@ function updateRequestUiState() {
   const temporary = isTemporaryChat(currentId);
   const nextScope = conversationIdKey(currentId);
   if (nextScope !== composerScope) {
-    saveComposerDraft(composerScope);
+    if (composerScope !== null && (input.value || pendingFiles.length) && !deletedConversationIds.has(composerScope)) {
+      composerDrafts.set(composerScope, { text: input.value, files: [...pendingFiles] });
+    }
     const draft = composerDrafts.get(nextScope);
     composerDrafts.delete(nextScope);
     composerScope = nextScope;
     clearPendingAttachments();
     updateProviderCapabilityUI();
     input.value = draft?.text ?? '';
-    draft?.files?.forEach(handleFile);
+    draft?.files.forEach(handleFile);
     input.dispatchEvent(new Event('input'));
   }
   document.getElementById('temporaryChatBtn')?.setAttribute('aria-pressed', String(temporary));
@@ -2400,15 +2401,6 @@ function updateRequestUiState() {
   if (selector) {
     selector.setAttribute("aria-disabled", String(sendingLock));
     if (sendingLock) document.getElementById("modelMenu")?.classList.remove("show");
-  }
-}
-
-function saveComposerDraft(scope = composerScope) {
-  if (scope === null || deletedConversationIds.has(scope)) return;
-  if (input.value || pendingFiles.length) {
-    composerDrafts.set(scope, { text: input.value, files: [...pendingFiles] });
-  } else {
-    composerDrafts.delete(scope);
   }
 }
 
@@ -2731,6 +2723,7 @@ async function syncFromCloudForUser(userId) {
     sync = getHistorySync(userId);
     const vault = getHistoryVault(userId);
     const apply = () => {
+      const previousId = currentId;
       const current = conversations.find(row => row.id === currentId);
       const old = JSON.stringify(current);
       const busy = new Set(conversations.filter(record => requestCoordinator.activeForConversation(record.id))
@@ -2746,16 +2739,15 @@ async function syncFromCloudForUser(userId) {
         vault.update({ records: next, currentId: isTemporaryChat(selected?.id) ? null : selected?.id ?? null, sync: state,
           ...(restored ? { branchSelection: null, branchRestores } : {}) }, {cloudCache: true});
         conversations = [...temporary, ...next];
-        currentId = selected?.id ?? null;
-        if ((!selected && current) || (selected && requestCoordinator.activeForConversation(selected.id) && current?.id !== selected.id)) {
+        if (selected && (selected.id !== previousId || JSON.stringify(selected) !== old || !chatInner.hasChildNodes()) &&
+            !requestCoordinator.activeForConversation(selected.id)) {
+          loadChat(selected.id, { preserveSidebar: true, preserveScroll: previousId === selected.id });
+        } else if ((selected?.id ?? null) !== previousId) {
+          currentId = selected?.id ?? null;
           updateRequestUiState();
+          if (!selected) chatInner.replaceChildren();
         }
         renderChatList();
-        if (!selected && current) chatInner.replaceChildren();
-        if (selected && (JSON.stringify(selected) !== old || !chatInner.hasChildNodes()) &&
-            !requestCoordinator.activeForConversation(selected.id)) {
-          loadChat(selected.id, { preserveSidebar: true, preserveScroll: current?.id === selected.id });
-        }
       });
     };
     let failure;
@@ -3000,10 +2992,10 @@ function createNewChat(event, temporary = false) {
   // ⭐ 新对话永远置顶（并避免被排序打乱）
   conversations = conversations.filter(c => c.id !== id);
   conversations.unshift(newChat);
-  saveComposerDraft(composerScope);
   currentId = id;
   history = [...newChat.history];
   chatRenderVersion += 1;
+  updateRequestUiState();
 
   animateChatExit(chatInner.children);
   chatInner.innerHTML = "";
@@ -3014,7 +3006,6 @@ function createNewChat(event, temporary = false) {
     if (error?.name !== "QuotaExceededError" || newChat.provider !== "deepseek") throw error;
   }
   renderChatList();
-  updateRequestUiState();
   updateModelUI();
   closeSidebarDrawer();
   if (!temporary) void publishDeepSeekDraft(newChat, userId, event);
@@ -3093,7 +3084,6 @@ function loadChat(id, { preserveSidebar = false, animate = false, preserveScroll
   const c = conversations.find(x => x.id === id);
   if (!c) return false;
   if (currentId !== id) requestCoordinator.activeForConversation(currentId)?.cancelLocation?.();
-  if (conversationIdKey(currentId) !== conversationIdKey(id)) saveComposerDraft(composerScope);
 
   let finishChatRender;
   currentChatRender = new Promise(resolve => {
@@ -3107,13 +3097,13 @@ function loadChat(id, { preserveSidebar = false, animate = false, preserveScroll
   if (c.provider !== "sunland") {
   currentModel = c.model || "";
   }
+  history = JSON.parse(JSON.stringify(c.history));
+  updateRequestUiState();
   if (session?.userId && !isTemporaryChat(id)) {
     persistCurrentConversationId(localStorage, session.userId, currentId);
     try { getHistoryVault(session.userId).update({currentId}); }
     catch (error) { logHistoryFailure("local-selection", error); }
   }
-  history = JSON.parse(JSON.stringify(c.history));
-  updateRequestUiState();
 
   setTimeout(() => {
     if (renderVersion !== chatRenderVersion || currentId !== id) {

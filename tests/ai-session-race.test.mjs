@@ -62,7 +62,7 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
     restoreLocalConversationState: () => ({ conversations: [], currentId: null }),
     getHistoryVault: () => ({ snapshot: { records: [], currentId: null } }),
     syncFromCloud: async () => effects.push('sync'), checkActivation: async () => {},
-    startActivationPolling: noop, loadChat: () => effects.push('load-chat'),
+    startActivationPolling: noop, loadChat: id => { context.currentId = id; effects.push('load-chat'); },
     showToast: () => effects.push('toast'), SUNLAND_LOGIN_STATE_MESSAGE: 'fixture',
     console: { log: noop, warn: noop, error: noop }, clearTimeout, Headers, AbortSignal,
     alert: () => effects.push('alert'), goToLogin: () => effects.push('login-redirect'),
@@ -152,6 +152,31 @@ test('page reload recovery coalesces duplicate refreshes and loads only current 
   assert.equal(app.values.get('token'), tokenFor('A', 2));
   assert.ok(app.effects.includes('profile'));
   assert.ok(app.effects.includes('sync'));
+});
+
+test('same-account focus recovery keeps the live chat and composer when cached selection differs', async () => {
+  const app = harness();
+  const login = app.context.checkLogin();
+  app.refreshes[0].resolve(responseFor('A'));
+  await login;
+
+  const { context, effects } = app;
+  const records = [{ id: 'one' }, { id: 'two' }];
+  const image = new File(['image draft'], 'draft.png', { type: 'image/png' });
+  context.conversations = records;
+  context.currentId = context.composerScope = 'two';
+  context.input.value = 'draft in two';
+  context.pendingFiles = [image];
+  context.getHistoryVault = () => ({ snapshot: { records: structuredClone(records), currentId: 'one' } });
+  effects.length = 0;
+
+  await context.checkLogin({ skipCloudSync: true, skipChatReload: true });
+
+  assert.equal(context.currentId, 'two');
+  assert.equal(context.composerScope, 'two');
+  assert.equal(context.input.value, 'draft in two');
+  assert.deepEqual(context.pendingFiles, [image]);
+  assert.ok(!effects.includes('load-chat'));
 });
 
 test('late API 401 and network failure cannot clear or redirect a newer session', async () => {
@@ -372,6 +397,6 @@ test('login restoration opens durable local history while cloud history is still
   app.refreshes[0].resolve(responseFor('A'));
   await restore;
   assert.equal(app.context.currentId, saved.id);
-  assert.deepEqual(app.effects.filter(effect => ['sync-started', 'load-chat'].includes(effect)), ['sync-started', 'load-chat']);
+  assert.deepEqual(app.effects.filter(effect => ['sync-started', 'load-chat'].includes(effect)), ['load-chat', 'sync-started']);
   cloud.resolve();
 });
