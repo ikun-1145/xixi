@@ -48,6 +48,9 @@ function createDom(html, language = "en") {
   });
   dom.window.localStorage.setItem("lang", language);
   dom.window.eval(additionalCatalogSource);
+  if (html.includes('src="p/js/download-copy.js?')) {
+    dom.window.eval(fs.readFileSync(new URL("../p/js/download-copy.js", import.meta.url), "utf8"));
+  }
   dom.window.eval(runtimeSource);
   dom.window.SiteI18n.setLanguage(language, { persist: false });
   return dom;

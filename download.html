@@ -1,1911 +1,261 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-Hans">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="霜蓝 AI 是面向所有人的智能助手。了解对话、记忆、联网搜索与兽圈专属功能，下载 Android 和 iOS 客户端，或在线体验。">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://sunland.dev/download">
+  <link rel="icon" href="p/branding/sunland-pwa-192.png">
+  <title>霜蓝 AI — 智能对话助手</title>
+  <script>
+    try {
+      const theme = localStorage.getItem('sunland-download-theme');
+      if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="p/css/download.css?v=20261206-1">
   <script defer src="p/js/site-i18n-extra.js?v=20261204-stable"></script>
+  <script defer src="p/js/download-copy.js?v=20261206-1"></script>
   <script defer src="p/js/site-i18n.js?v=20261204-stable"></script>
-  <title data-i18n="pageTitle">霜蓝 AI — 智能对话助手</title>
-  <meta name="description" content="下载霜蓝 AI，一款支持日常对话、写作和编程的 AI 助手。">
-  <meta name="theme-color" content="#0c0e1a">
-  <meta name="theme-color" content="#0c0e1a" media="(prefers-color-scheme: dark)">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preload" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=Sora:wght@300;400;600;700&family=Noto+Sans+JP:wght@300;400;500;700&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
-  <link rel="stylesheet" href="p/css/icons.css?v=20260829-1">
-  <style>
-    /* ═══════════════════════════════════════════════════════════
-       VARIABLES & RESET
-    ═══════════════════════════════════════════════════════════ */
-    :root {
-      --bg:            #0a0c16;
-      --bg-elevated:   #12152a;
-      --card:          rgba(18, 21, 42, 0.55);
-      --card-border:   rgba(113, 248, 252, 0.12);
-      --card-glow:     rgba(113, 248, 252, 0.06);
-      --accent:        #71f8fc;
-      --accent2:       #3EEDE7;
-      --accent3:       #a8fffe;
-      --accent-dim:    rgba(113, 248, 252, 0.45);
-      --text:          #ffffff;
-      --text-dim:      rgba(255, 255, 255, 0.82);
-      --text-faint:    rgba(255, 255, 255, 0.55);
-      --text-ghost:    rgba(255, 255, 255, 0.28);
-      --success:       #82e8a0;
-      --warning:       rgba(255, 205, 110, 0.88);
-      --font-sans:     'Sora', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
-      --font-serif:    'Noto Serif SC', 'Songti SC', serif;
-      --font-jp:       'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif;
-    }
-
-    @media (prefers-color-scheme: light) {
-      :root {
-        --bg:          #f4f7fb;
-        --bg-elevated: #ffffff;
-        --card:        rgba(255, 255, 255, 0.72);
-        --card-border: rgba(62, 237, 231, 0.22);
-        --card-glow:   rgba(62, 237, 231, 0.08);
-        --text:        #0f1525;
-        --text-dim:    rgba(15, 21, 37, 0.62);
-        --text-faint:  rgba(15, 21, 37, 0.35);
-        --text-ghost:  rgba(15, 21, 37, 0.12);
-        --accent:      #0ea5a0;
-        --accent2:     #0d9488;
-        --accent3:     #14b8a6;
-        --accent-dim:  rgba(14, 165, 160, 0.55);
-      }
-      .grain { opacity: 0.02; }
-    }
-
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-
-    body {
-      font-family: var(--font-sans);
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      overflow-x: hidden;
-      line-height: 1.75;
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       BACKGROUND LAYERS
-    ═══════════════════════════════════════════════════════════ */
-    #bg-canvas {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      pointer-events: none;
-    }
-
-    .grain {
-      position: fixed;
-      inset: 0;
-      z-index: 1;
-      pointer-events: none;
-      opacity: 0.03;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-      background-size: 250px;
-    }
-
-    .ambient {
-      position: fixed;
-      pointer-events: none;
-      z-index: 1;
-      border-radius: 50%;
-      filter: blur(140px);
-      transition: opacity 1.2s ease;
-    }
-    .ambient-1 {
-      width: 600px; height: 600px;
-      top: -180px; left: -120px;
-      background: radial-gradient(circle, rgba(113,248,252,0.08), transparent 70%);
-      animation: blobDrift 22s ease-in-out infinite alternate;
-    }
-    .ambient-2 {
-      width: 500px; height: 500px;
-      bottom: 80px; right: -100px;
-      background: radial-gradient(circle, rgba(62,237,231,0.06), transparent 70%);
-      animation: blobDrift 18s ease-in-out infinite alternate-reverse;
-    }
-    .ambient-3 {
-      width: 400px; height: 400px;
-      top: 45%; left: 50%;
-      transform: translateX(-50%);
-      background: radial-gradient(circle, rgba(113,248,252,0.04), transparent 70%);
-      animation: blobDrift 28s ease-in-out infinite alternate;
-    }
-    @keyframes blobDrift {
-      0%   { transform: translate(0,0) scale(1); }
-      50%  { transform: translate(40px, 30px) scale(1.12); }
-      100% { transform: translate(-30px, 50px) scale(0.92); }
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       CORE 3D SPHERE (HERO DECORATION)
-    ═══════════════════════════════════════════════════════════ */
-    .core-3d {
-      position: absolute;
-      top: 50%; left: 50%;
-      transform: translate(-50%, -50%);
-      width: 520px; height: 520px;
-      pointer-events: none;
-      z-index: 2;
-      opacity: 0.55;
-    }
-    #core-canvas {
-      width: 100%; height: 100%;
-    }
-    @media (max-width: 768px) {
-      .core-3d { width: 340px; height: 340px; opacity: 0.4; }
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       WRAPPER
-    ═══════════════════════════════════════════════════════════ */
-    .wrap {
-      position: relative;
-      z-index: 10;
-      display: flex;
-      flex-direction: column;
-      min-height: 100vh;
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       HERO
-    ═══════════════════════════════════════════════════════════ */
-    .hero {
-      min-height: 100svh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 5rem 1.5rem 4rem;
-      position: relative;
-      overflow: hidden;
-      text-align: center;
-    }
-    .hero-content {
-      position: relative;
-      z-index: 5;
-    }
-
-    /* Logo */
-    .logo-wrap {
-      position: relative;
-      width: 120px;
-      height: 120px;
-      margin: 0 auto 2.2rem;
-      opacity: 0;
-      animation: riseIn 1.1s cubic-bezier(.16,1,.3,1) 0.2s forwards;
-    }
-    .logo-img {
-      width: 120px; height: 120px;
-      border-radius: 0;
-      object-fit: contain;
-      position: relative;
-      z-index: 2;
-      animation: logoLev 8s ease-in-out infinite;
-      filter: drop-shadow(0 0 18px rgba(113,248,252,0.15));
-    }
-    @keyframes logoLev {
-      0%,100% { transform: translateY(0px) rotate(0deg); }
-      50%      { transform: translateY(-12px) rotate(0.5deg); }
-    }
-
-    /* Orbiting rings */
-    .logo-ring {
-      position: absolute;
-      inset: -22px;
-      border-radius: 50%;
-      border: 1px solid rgba(113,248,252,0.16);
-      animation: spinRing 14s linear infinite;
-    }
-    .logo-ring::before {
-      content: '';
-      position: absolute;
-      top: -5px; left: calc(50% - 5px);
-      width: 10px; height: 10px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 14px var(--accent), 0 0 28px var(--accent);
-    }
-    .logo-ring-2 {
-      position: absolute;
-      inset: -38px;
-      border-radius: 50%;
-      border: 1px dashed rgba(113,248,252,0.1);
-      animation: spinRing 26s linear infinite reverse;
-    }
-    @keyframes spinRing {
-      from { transform: rotate(0deg); }
-      to   { transform: rotate(360deg); }
-    }
-
-    @keyframes dotBlink {
-      0%,100% { opacity: 1; transform: scale(1); }
-      50%      { opacity: 0.3; transform: scale(0.6); }
-    }
-
-    /* Title */
-    .hero-title {
-      font-family: var(--font-serif);
-      font-size: clamp(3.2rem, 10vw, 6.5rem);
-      font-weight: 900;
-      line-height: 1.0;
-      letter-spacing: -0.03em;
-      background: linear-gradient(180deg, #ffffff 0%, var(--accent3) 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      margin-bottom: 0.6rem;
-      opacity: 0;
-      animation: riseIn 1s cubic-bezier(.16,1,.3,1) 0.45s forwards;
-    }
-
-    /* Tagline */
-    .hero-tagline {
-      font-family: var(--font-serif);
-      font-size: clamp(1.15rem, 3vw, 1.55rem);
-      font-weight: 600;
-      color: var(--accent);
-      letter-spacing: 0.08em;
-      margin-bottom: 0.8rem;
-      opacity: 0;
-      animation: riseIn 1s cubic-bezier(.16,1,.3,1) 0.6s forwards;
-    }
-
-    /* Subtitle */
-    .hero-sub {
-      font-size: clamp(0.95rem, 2.2vw, 1.05rem);
-      color: #fff;
-      max-width: 460px;
-      margin: 0 auto 2.6rem;
-      line-height: 1.8;
-      opacity: 0;
-      animation: riseIn 1s cubic-bezier(.16,1,.3,1) 0.75s forwards;
-    }
-
-    /* CTA */
-    .hero-cta {
-      opacity: 0;
-      animation: riseIn 1s cubic-bezier(.16,1,.3,1) 0.9s forwards;
-    }
-
-    .btn-primary {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.75rem;
-      padding: 1.05rem 2.4rem;
-      border-radius: 18px;
-      background: linear-gradient(135deg, rgba(113,248,252,0.12) 0%, rgba(62,237,231,0.06) 100%);
-      border: 1px solid rgba(113,248,252,0.32);
-      color: var(--accent);
-      font-size: 1.02rem;
-      font-weight: 600;
-      text-decoration: none;
-      cursor: pointer;
-      position: relative;
-      overflow: hidden;
-      transition: all 0.4s cubic-bezier(.16,1,.3,1);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
-    }
-    .btn-primary:hover {
-      background: linear-gradient(135deg, rgba(113,248,252,0.22) 0%, rgba(62,237,231,0.14) 100%);
-      border-color: rgba(113,248,252,0.65);
-      box-shadow: 0 8px 32px rgba(0,0,0,0.35), 0 0 30px rgba(113,248,252,0.18);
-      transform: translateY(-3px) scale(1.02);
-      color: #fff;
-    }
-    .btn-primary:active {
-      transform: translateY(-1px) scale(0.98);
-    }
-    .btn-primary::after {
-      content: '';
-      position: absolute;
-      top: 0; left: -100%;
-      width: 55%; height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
-      transition: left 0.6s ease;
-    }
-    .btn-primary:hover::after {
-      left: 200%;
-    }
-
-    /* Scroll arrow */
-    .scroll-arrow {
-      position: absolute;
-      bottom: 2.4rem;
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.4rem;
-      opacity: 0;
-      animation: riseIn 1s ease 1.5s forwards;
-      color: #fff;
-      font-size: 0.65rem;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      cursor: pointer;
-      transition: color 0.3s ease;
-    }
-    .scroll-arrow:hover { color: var(--accent); }
-    .scroll-line {
-      width: 1px; height: 48px;
-      background: linear-gradient(to bottom, transparent, var(--accent));
-      animation: linePulse 2.5s ease-in-out infinite;
-      position: relative;
-    }
-    .scroll-line::after {
-      content: '';
-      position: absolute;
-      bottom: -3px; left: -2.5px;
-      width: 6px; height: 6px;
-      border-right: 1px solid var(--accent);
-      border-bottom: 1px solid var(--accent);
-      transform: rotate(45deg);
-      opacity: 0.6;
-      animation: linePulse 2.5s ease-in-out infinite;
-    }
-    @keyframes linePulse {
-      0%,100% { opacity: 0.25; transform: scaleY(1); }
-      50%      { opacity: 1;   transform: scaleY(1.2); }
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       SECTIONS
-    ═══════════════════════════════════════════════════════════ */
-    .section {
-      padding: 5rem 1.5rem;
-      position: relative;
-    }
-    .inner {
-      max-width: 960px;
-      margin: 0 auto;
-    }
-
-    .section-header {
-      text-align: center;
-      margin-bottom: 3.5rem;
-    }
-    .s-eyebrow {
-      display: inline-block;
-      font-size: 0.7rem;
-      letter-spacing: 0.22em;
-      text-transform: uppercase;
-      color: var(--accent);
-      font-weight: 700;
-      margin-bottom: 0.8rem;
-      opacity: 0;
-      transform: translateY(20px);
-      transition: opacity 0.7s ease, transform 0.7s ease;
-    }
-    .s-eyebrow.on { opacity: 1; transform: none; }
-    .s-title {
-      font-family: var(--font-serif);
-      font-size: clamp(2rem, 5vw, 3.2rem);
-      font-weight: 700;
-      line-height: 1.2;
-      color: #fff;
-      margin-bottom: 0.8rem;
-      opacity: 0;
-      transform: translateY(20px);
-      transition: opacity 0.7s ease 0.08s, transform 0.7s ease 0.08s;
-    }
-    .s-title.on { opacity: 1; transform: none; }
-    .s-desc {
-      font-size: 1rem;
-      color: #fff;
-      max-width: 520px;
-      margin: 0 auto;
-      line-height: 1.8;
-      opacity: 0;
-      transform: translateY(20px);
-      transition: opacity 0.7s ease 0.16s, transform 0.7s ease 0.16s;
-    }
-    .s-desc.on { opacity: 1; transform: none; }
-
-    /* ═══════════════════════════════════════════════════════════
-       FEATURE CARDS (Glassmorphism)
-    ═══════════════════════════════════════════════════════════ */
-    .feature-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 1.2rem;
-      max-width: 960px;
-      margin: 0 auto;
-    }
-    .feature-card {
-      background: var(--card);
-      border: 1px solid var(--card-border);
-      border-radius: 24px;
-      padding: 2.2rem 1.8rem;
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      position: relative;
-      overflow: hidden;
-      transition: all 0.45s cubic-bezier(.16,1,.3,1);
-      opacity: 0;
-      transform: translateY(30px) scale(0.97);
-    }
-    .feature-card.on {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-    .feature-card:hover {
-      transform: translateY(-6px) scale(1.01);
-      border-color: rgba(113,248,252,0.28);
-      box-shadow: 0 20px 50px rgba(0,0,0,0.25), 0 0 40px var(--card-glow);
-    }
-    .feature-card::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, var(--accent), transparent);
-      opacity: 0.5;
-    }
-    .feature-card::after {
-      content: '';
-      position: absolute;
-      top: -50%; left: -50%;
-      width: 200%; height: 200%;
-      background: radial-gradient(circle at 30% 30%, rgba(113,248,252,0.04), transparent 50%);
-      pointer-events: none;
-    }
-    .feature-icon {
-      width: 52px; height: 52px;
-      border-radius: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.6rem;
-      margin-bottom: 1.2rem;
-      background: linear-gradient(135deg, rgba(113,248,252,0.1), rgba(62,237,231,0.05));
-      border: 1px solid rgba(113,248,252,0.15);
-      position: relative;
-      z-index: 1;
-    }
-    .feature-icon .ui-svg-icon {
-      width: 27px;
-      height: 27px;
-    }
-    .feature-title {
-      font-family: var(--font-serif);
-      font-size: 1.15rem;
-      font-weight: 700;
-      margin-bottom: 0.5rem;
-      position: relative;
-      z-index: 1;
-    }
-    .feature-desc {
-      font-size: 0.88rem;
-      color: var(--text-dim);
-      line-height: 1.7;
-      position: relative;
-      z-index: 1;
-    }
-    .feature-stat {
-      margin-top: 1.2rem;
-      font-size: 0.78rem;
-      color: var(--accent);
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      position: relative;
-      z-index: 1;
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       AI SHOWCASE (Simulated Chat)
-    ═══════════════════════════════════════════════════════════ */
-    .showcase-wrap {
-      max-width: 520px;
-      margin: 0 auto;
-      opacity: 0;
-      transform: translateY(30px) scale(0.98);
-      transition: all 0.9s cubic-bezier(.16,1,.3,1) 0.2s;
-    }
-    .showcase-wrap.on {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-    .chat-window {
-      background: var(--card);
-      border: 1px solid var(--card-border);
-      border-radius: 28px;
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      overflow: hidden;
-      position: relative;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.3);
-    }
-    .chat-window::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, var(--accent), transparent);
-      opacity: 0.6;
-      z-index: 2;
-    }
-    .chat-header {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      padding: 1.1rem 1.6rem;
-      border-bottom: 1px solid var(--card-border);
-    }
-    .chat-header-icon {
-      width: 32px; height: 32px;
-      border-radius: 0;
-      object-fit: contain;
-      box-shadow: 0 0 12px rgba(113,248,252,0.2);
-    }
-    .chat-header-info { flex: 1; }
-    .chat-header-name {
-      font-weight: 700;
-      font-size: 0.92rem;
-      letter-spacing: 0.02em;
-    }
-    .chat-header-status {
-      font-size: 0.72rem;
-      color: var(--accent);
-      display: flex;
-      align-items: center;
-      gap: 0.35rem;
-    }
-    .status-dot {
-      width: 6px; height: 6px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 6px var(--accent);
-      animation: dotBlink 2.4s ease-in-out infinite;
-    }
-    .chat-body {
-      padding: 1.4rem 1.6rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-      min-height: 280px;
-    }
-    .chat-msg {
-      display: flex;
-      gap: 0.75rem;
-      align-items: flex-start;
-      animation: msgAppear 0.5s cubic-bezier(.16,1,.3,1) forwards;
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    @keyframes msgAppear {
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .chat-msg.user { flex-direction: row-reverse; }
-    .chat-msg.user .chat-bubble {
-      background: linear-gradient(135deg, rgba(113,248,252,0.12), rgba(62,237,231,0.06));
-      border: 1px solid rgba(113,248,252,0.18);
-      border-radius: 18px 18px 4px 18px;
-    }
-    .chat-msg.ai .chat-bubble {
-      background: rgba(255,255,255,0.03);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 18px 18px 18px 4px;
-    }
-    .chat-avatar {
-      width: 30px; height: 30px;
-      border-radius: 0;
-      object-fit: contain;
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
-    .chat-bubble {
-      padding: 0.75rem 1.1rem;
-      font-size: 0.88rem;
-      line-height: 1.65;
-      max-width: 80%;
-      color: var(--text);
-      word-break: break-word;
-    }
-    .chat-bubble .typing-cursor {
-      display: inline-block;
-      width: 2px; height: 1em;
-      background: var(--accent);
-      margin-left: 3px;
-      vertical-align: text-bottom;
-      animation: blinkCursor 0.8s step-end infinite;
-    }
-    @keyframes blinkCursor {
-      0%,100% { opacity: 1; }
-      50%      { opacity: 0; }
-    }
-    .chat-input-bar {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      padding: 0.8rem 1.2rem;
-      border-top: 1px solid var(--card-border);
-      margin: 0 0.4rem 0.4rem;
-      border-radius: 16px;
-      background: rgba(255,255,255,0.02);
-    }
-    .chat-input-placeholder {
-      flex: 1;
-      font-size: 0.85rem;
-      color: var(--text-ghost);
-    }
-    .chat-send-btn {
-      width: 32px; height: 32px;
-      border-radius: 50%;
-      background: var(--accent);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: none;
-      color: #fff;
-      cursor: pointer;
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
-    }
-    .chat-send-btn:hover {
-      transform: scale(1.1);
-      box-shadow: 0 0 16px rgba(113,248,252,0.4);
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       DOWNLOAD SECTION
-    ═══════════════════════════════════════════════════════════ */
-    .dl-section {
-      background: linear-gradient(180deg, transparent, rgba(113,248,252,0.02), transparent);
-      padding-top: 2rem;
-      padding-bottom: 4rem;
-    }
-    .dl-section .inner {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-    }
-    .dl-card {
-      background: var(--card);
-      border: 1px solid var(--card-border);
-      border-radius: 28px;
-      padding: 3.5rem 2.5rem;
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      max-width: 680px;
-      margin: 0 auto;
-      position: relative;
-      overflow: hidden;
-      opacity: 0;
-      transform: translateY(30px) scale(0.97);
-      transition: all 0.9s cubic-bezier(.16,1,.3,1) 0.15s;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.25);
-    }
-    .dl-card.on {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-    .dl-card::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, var(--accent), transparent);
-      opacity: 0.6;
-    }
-    .dl-orb {
-      position: absolute;
-      top: -70px; right: -70px;
-      width: 300px; height: 300px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(113,248,252,0.1), transparent 70%);
-      pointer-events: none;
-      animation: orbSway 10s ease-in-out infinite;
-    }
-    .dl-orb-2 {
-      position: absolute;
-      bottom: -50px; left: -50px;
-      width: 220px; height: 220px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(62,237,231,0.08), transparent 70%);
-      pointer-events: none;
-      animation: orbSway 14s ease-in-out infinite reverse;
-    }
-    @keyframes orbSway {
-      0%,100% { transform: translate(0,0); }
-      33%      { transform: translate(-20px, 18px); }
-      66%      { transform: translate(16px,-14px); }
-    }
-    .dl-title {
-      font-family: var(--font-serif);
-      font-size: clamp(1.6rem, 3.5vw, 2.1rem);
-      font-weight: 700;
-      margin-bottom: 0.35rem;
-      position: relative;
-      z-index: 1;
-    }
-    .dl-desc {
-      font-size: 0.9rem;
-      color: var(--text-dim);
-      margin-bottom: 0.7rem;
-      position: relative;
-      z-index: 1;
-    }
-    .dl-release-note {
-      font-size: 0.8rem;
-      color: var(--text-dim);
-      margin: -0.15rem 0 0.7rem;
-      position: relative;
-      z-index: 1;
-    }
-    .platform-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
-      padding: 0.35rem 1rem;
-      background: rgba(100,220,130,0.06);
-      border: 1px solid rgba(100,220,130,0.18);
-      border-radius: 999px;
-      font-size: 0.75rem;
-      color: var(--success);
-      letter-spacing: 0.04em;
-      margin-bottom: 2.2rem;
-      position: relative;
-      z-index: 1;
-    }
-    .download-actions {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1rem;
-      width: min(100%, 600px);
-      margin: 0 auto;
-      position: relative;
-      z-index: 5;
-    }
-    .btn-dl {
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-      gap: 0.75rem;
-      min-height: 104px;
-      padding: 0.9rem 1rem;
-      background: #f7fbff;
-      background: linear-gradient(145deg, #ffffff 0%, #edf8fa 100%);
-      border-radius: 18px;
-      color: #0b1220;
-      text-decoration: none;
-      position: relative;
-      overflow: hidden;
-      transition: all 0.4s cubic-bezier(.16,1,.3,1);
-      box-shadow:
-        0 12px 32px rgba(0,0,0,0.36),
-        inset 0 1px 0 rgba(255,255,255,0.9);
-      z-index: 5;
-      border: 1px solid rgba(113,248,252,0.42);
-      cursor: pointer;
-    }
-    .btn-dl:hover {
-      transform: translateY(-4px);
-      border-color: rgba(113,248,252,0.88);
-      box-shadow:
-        0 18px 48px rgba(0,0,0,0.48),
-        0 0 34px rgba(113,248,252,0.22),
-        inset 0 1px 0 rgba(255,255,255,0.95);
-    }
-    .btn-dl:active {
-      transform: translateY(-1px) scale(0.985);
-    }
-    .btn-dl:focus-visible {
-      outline: 3px solid var(--accent);
-      outline-offset: 4px;
-    }
-    .btn-dl::after {
-      content: '';
-      position: absolute;
-      top: 0; left: -100%;
-      width: 50%; height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
-      transition: left 0.7s ease;
-    }
-    .btn-dl:hover::after {
-      left: 200%;
-    }
-    .btn-dl.downloading {
-      pointer-events: none;
-      cursor: wait;
-    }
-    .btn-dl[aria-disabled="true"] {
-      pointer-events: none;
-      cursor: wait;
-      opacity: 0.62;
-    }
-    .btn-dl.downloading .download-platform-mark,
-    .btn-dl.downloading .download-copy,
-    .btn-dl.downloading .download-arrow {
-      opacity: 0.32;
-    }
-    .btn-dl.downloading::before {
-      content: '';
-      position: absolute;
-      width: 24px;
-      height: 24px;
-      border: 3px solid rgba(11,18,32,0.18);
-      border-top-color: #0b1220;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-      z-index: 2;
-    }
-    .download-platform-mark {
-      flex: 0 0 52px;
-      width: 52px;
-      height: 52px;
-      display: grid;
-      place-items: center;
-      border-radius: 15px;
-      background: rgba(11,18,32,0.055);
-      border: 1px solid rgba(11,18,32,0.08);
-      transition: opacity 0.2s ease, transform 0.35s cubic-bezier(.16,1,.3,1);
-    }
-    .btn-dl:hover .download-platform-mark {
-      transform: scale(1.06);
-    }
-    .download-badge-img {
-      display: block;
-      width: auto;
-      max-width: 44px;
-      max-height: 42px;
-      object-fit: contain;
-    }
-    .download-platform-mark--apple .download-badge-img {
-      max-width: 46px;
-    }
-    .download-copy {
-      min-width: 0;
-      flex: 1;
-      text-align: left;
-      transition: opacity 0.2s ease;
-    }
-    .download-label {
-      display: block;
-      color: #0b1220;
-      font-size: 0.86rem;
-      font-weight: 700;
-      line-height: 1.4;
-    }
-    .download-detail {
-      display: block;
-      margin-top: 0.28rem;
-      color: rgba(11,18,32,0.58);
-      font-size: 0.66rem;
-      font-weight: 600;
-      line-height: 1.35;
-      letter-spacing: 0.035em;
-    }
-    .download-arrow {
-      flex: 0 0 30px;
-      width: 30px;
-      height: 30px;
-      display: grid;
-      place-items: center;
-      border-radius: 50%;
-      color: #087f7a;
-      background: rgba(14,165,160,0.12);
-      transition: color 0.3s ease, background 0.3s ease, transform 0.35s cubic-bezier(.16,1,.3,1), opacity 0.2s ease;
-    }
-    .download-arrow svg {
-      width: 17px;
-      height: 17px;
-    }
-    .btn-dl:hover .download-arrow {
-      color: #ffffff;
-      background: #0d9488;
-      transform: translateY(2px);
-    }
-    .install-guide-link {
-      grid-column: 2;
-      min-height: 46px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.5rem;
-      padding: 0.65rem 0.9rem;
-      color: var(--accent);
-      background: rgba(113,248,252,0.07);
-      border: 1px solid rgba(113,248,252,0.2);
-      border-radius: 14px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      line-height: 1.4;
-      text-decoration: none;
-      transition: color 0.3s ease, background 0.3s ease, border-color 0.3s ease, transform 0.3s ease;
-    }
-    .install-guide-link svg {
-      width: 18px;
-      height: 18px;
-      flex: 0 0 auto;
-    }
-    .install-guide-link:hover {
-      color: #ffffff;
-      background: rgba(113,248,252,0.14);
-      border-color: rgba(113,248,252,0.5);
-      transform: translateY(-2px);
-    }
-    .install-guide-link:active {
-      transform: translateY(0) scale(0.985);
-    }
-    .install-guide-link:focus-visible {
-      outline: 3px solid var(--accent);
-      outline-offset: 3px;
-    }
-    @media (max-width: 560px) {
-      .dl-card { padding: 2.7rem 1rem; }
-      .download-actions { grid-template-columns: 1fr; }
-      .btn-dl { min-height: 92px; padding: 0.85rem 0.9rem; }
-      .download-label { font-size: 0.9rem; }
-      .install-guide-link { grid-column: 1; }
-    }
-    @keyframes spin {
-      from { transform: rotate(0deg); }
-      to   { transform: rotate(360deg); }
-    }
-    .dl-meta {
-      display: flex;
-      justify-content: center;
-      gap: 2rem;
-      flex-wrap: wrap;
-      margin-top: 2rem;
-      position: relative;
-      z-index: 1;
-    }
-    .dl-meta-item {
-      display: flex;
-      align-items: center;
-      gap: 0.45rem;
-      font-size: 0.8rem;
-      color: var(--text-faint);
-    }
-    .platform-badge .ui-svg-icon,
-    .dl-meta-item .ui-svg-icon {
-      width: 1rem;
-      height: 1rem;
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       DIVIDER
-    ═══════════════════════════════════════════════════════════ */
-    .divider {
-      max-width: 960px;
-      margin: 0 auto;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(113,248,252,0.12), transparent);
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       FOOTER
-    ═══════════════════════════════════════════════════════════ */
-    footer {
-      padding: 3rem 1.5rem 3.5rem;
-      position: relative;
-      z-index: 10;
-    }
-    .foot-inner {
-      max-width: 960px;
-      margin: 0 auto;
-      text-align: center;
-    }
-    .foot-logo {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.7rem;
-      margin-bottom: 1.6rem;
-    }
-    .foot-logo-img {
-      width: 30px; height: 30px;
-      border-radius: 0;
-      object-fit: contain;
-      opacity: 0.7;
-      transition: opacity 0.3s ease;
-    }
-    .foot-logo:hover .foot-logo-img { opacity: 1; }
-    .foot-logo-name {
-      font-family: var(--font-serif);
-      font-size: 1rem;
-      font-weight: 700;
-      color: #fff;
-      letter-spacing: 0.04em;
-    }
-    .foot-links {
-      display: flex;
-      justify-content: center;
-      gap: 2.4rem;
-      margin-bottom: 1.4rem;
-      flex-wrap: wrap;
-    }
-    .foot-link {
-      color: #fff;
-      text-decoration: none;
-      font-size: 0.84rem;
-      transition: all 0.3s ease;
-      letter-spacing: 0.03em;
-      position: relative;
-    }
-    .foot-link::after {
-      content: '';
-      position: absolute;
-      bottom: -2px; left: 0;
-      width: 0; height: 1px;
-      background: var(--accent);
-      transition: width 0.3s ease;
-    }
-    .foot-link:hover {
-      color: var(--accent);
-    }
-    .foot-link:hover::after {
-      width: 100%;
-    }
-    .foot-divider {
-      width: 48px; height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(113,248,252,0.25), transparent);
-      margin: 1.4rem auto;
-    }
-    .foot-copy {
-      font-size: 0.78rem;
-      color: #fff;
-      letter-spacing: 0.04em;
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       KEYFRAMES
-    ═══════════════════════════════════════════════════════════ */
-    @keyframes riseIn {
-      from { opacity: 0; transform: translateY(32px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
-    @keyframes fadeIn {
-      from { opacity: 0; }
-      to   { opacity: 1; }
-    }
-
-    /* ═══════════════════════════════════════════════════════════
-       RESPONSIVE
-    ═══════════════════════════════════════════════════════════ */
-    @media (max-width: 768px) {
-      .hero { padding: 4rem 1.2rem 3.5rem; }
-      .feature-grid { grid-template-columns: 1fr; gap: 1rem; }
-      .feature-card { padding: 1.8rem 1.4rem; }
-      .dl-card { padding: 2.5rem 1.6rem; }
-      .chat-body { padding: 1.1rem 1.2rem; min-height: 240px; }
-      .dl-meta { gap: 1.2rem; }
-      .section { padding: 3.5rem 1.2rem; }
-    }
-    @media (max-width: 480px) {
-      .hero-title { font-size: 2.8rem; }
-      .hero-tagline { font-size: 1rem; }
-      .btn-primary { padding: 0.9rem 1.8rem; font-size: 0.95rem; }
-      .btn-dl { padding: 1rem 2rem; font-size: 1rem; }
-      .foot-links { gap: 1.4rem; }
-    }
-  </style>
+  <script defer src="p/js/download.js?v=20261206-1"></script>
+  <script defer src="p/vendor/supabase-2.110.7.js"></script>
+  <script type="module" src="ai/maintenance.js?v=20260905-1"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#hero"><img src="p/branding/sunland-logo-transparent.png" width="34" height="34" alt=""><span>霜蓝 AI</span></a>
+      <details class="nav-menu" open>
+        <summary>菜单</summary>
+        <nav aria-label="产品导航">
+          <a href="#hero">产品介绍</a>
+          <a href="#film">官方宣传片</a>
+          <a href="#features">特色功能</a>
+          <a href="#download">下载客户端</a>
+          <a href="#changelog">更新日志</a>
+        </nav>
+      </details>
+      <a class="button nav-try" href="ai.html" aria-label="在线体验"><span class="nav-try-full">在线体验</span><span class="nav-try-short">Web</span><span class="external-arrow" aria-hidden="true"></span></a>
+    </div>
+  </header>
 
-  <!-- BACKGROUND LAYERS -->
-  <canvas id="bg-canvas"></canvas>
-  <div class="grain"></div>
-  <div class="ambient ambient-1"></div>
-  <div class="ambient ambient-2"></div>
-  <div class="ambient ambient-3"></div>
-
-  <div class="wrap">
-
-    <!-- ═══════════════════════ HERO ═══════════════════════ -->
-    <section class="hero" id="hero">
-      <div class="core-3d" id="core3d">
-        <canvas id="core-canvas"></canvas>
-      </div>
-
-      <div class="hero-content">
-        <div class="logo-wrap">
-          <img src="p/branding/sunland-logo-transparent.png" alt="霜蓝 AI" class="logo-img">
-          <div class="logo-ring"></div>
-          <div class="logo-ring-2"></div>
+  <main id="main" tabindex="-1">
+    <section class="hero container" id="hero" tabindex="-1" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="brand-dot" aria-hidden="true"></span><span>霜蓝 AI · 官方网站</span></p>
+        <h1 id="hero-title"><span>不止聪明，</span><span class="hero-emphasis">更懂你。</span></h1>
+        <p class="lead">从日常对话到创意探索，从原创角色到每一次热爱。霜蓝 AI 是面向所有人的智能助手，也为兽圈玩家留了一块专属空间。</p>
+        <div class="actions">
+          <a class="button primary" href="#download"><span>免费下载</span><span aria-hidden="true">↓</span></a>
+          <a class="button" href="ai.html"><span>在线体验</span><span class="external-arrow" aria-hidden="true"></span></a>
         </div>
+        <a class="text-link film-link" href="#film"><span aria-hidden="true">▷</span> 官方宣传片</a>
+      </div>
+      <figure class="hero-visual">
+        <div class="device-scene">
+          <div class="device-web"><img src="p/product/chat-web.webp" width="1200" height="800" alt="霜蓝 AI 网页版对话界面" fetchpriority="high"></div>
+          <div class="device-phone"><img src="p/product/chat-mobile.webp" width="390" height="740" alt="霜蓝 AI 移动视口的对话界面"></div>
+        </div>
+        <figcaption>霜蓝 AI 网页版 · 桌面与手机视口 · 演示数据</figcaption>
+      </figure>
+    </section>
 
-        <h1 class="hero-title" data-i18n="title">霜蓝 AI</h1>
-        <p class="hero-tagline" data-i18n="tagline">重新定义智能交互</p>
-        <p class="hero-sub" data-i18n="subtitle">深度集成先进大语言模型，为每位用户带来流畅、智能、有温度的对话体验</p>
+    <section class="section film-section" id="film" tabindex="-1" aria-labelledby="film-title">
+      <div class="container">
+        <div class="section-heading" data-reveal>
+          <p class="eyebrow"><span>01</span> <span>官方宣传片</span></p>
+          <h2 id="film-title">39 秒，认识霜蓝 AI。</h2>
+        </div>
+        <div class="film-stage">
+          <video id="brand-film" preload="none" controls playsinline aria-label="霜蓝 AI · 下一站见" hidden></video>
+          <div class="film-cover">
+            <img src="p/branding/sunland-logo-transparent.png" width="86" height="86" loading="lazy" decoding="async" alt="">
+            <p>霜蓝 AI · 下一站见</p>
+            <button class="button film-play" type="button" hidden><span aria-hidden="true">▷</span><span>观看宣传片</span></button>
+            <small class="film-unavailable">宣传片暂未提供在线播放。</small>
+            <small class="film-error" role="status" hidden>视频加载失败，请重试。</small>
+          </div>
+        </div>
+      </div>
+    </section>
 
-        <div class="hero-cta">
-          <a href="#download" class="btn-primary" id="hero-cta-btn">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 5v14M5 12l7 7 7-7"/>
-            </svg>
-            <span data-i18n="cta">立即下载</span>
+    <section class="section container" id="features" tabindex="-1" aria-labelledby="features-title">
+      <div class="section-heading" data-reveal>
+        <p class="eyebrow"><span>02</span> <span>通用能力</span></p>
+        <h2 id="features-title">想法，从一句话开始。</h2>
+      </div>
+      <div class="feature-grid">
+        <article class="feature feature-chat" id="showcase">
+          <div class="feature-copy">
+            <p class="eyebrow">01 / DeepSeek</p>
+            <h3>智能对话与深度思考</h3>
+            <p>和 DeepSeek 对话，用深度思考拆解复杂问题。回复逐步生成，支持 Markdown 排版。App 可切换助手与自然聊天模式，起草文字、构思故事或解释代码。</p>
+          </div>
+          <img class="product-shot" src="p/product/chat-detail.webp" width="800" height="510" loading="lazy" decoding="async" alt="网页对话中的演示提问与 Markdown 回复">
+        </article>
+        <article class="feature feature-memory">
+          <p class="eyebrow"><span>02 /</span> <span>全局记忆</span></p>
+          <h3>每一次交流，都让它更懂你。</h3>
+          <p>开启全局记忆后，霜蓝可在新的对话中参考你的偏好。记忆可云端同步，也可随时查看、编辑、导入、导出或清除。</p>
+          <blockquote class="sample"><small>跨会话示例</small><p>记住我喜欢先看结论，再看细节。</p></blockquote>
+        </article>
+        <article class="feature feature-search">
+          <p class="eyebrow"><span>03 /</span> <span>联网搜索</span></p>
+          <h3>答案，不止来自模型。</h3>
+          <p>开启联网搜索后，霜蓝可按问题判断是否需要获取最新信息。搜索时可查看状态，回答提供引用时也可打开来源核对。</p>
+        </article>
+        <article class="feature feature-sync">
+          <p class="eyebrow"><span>04 /</span> <span>跨设备同步</span></p>
+          <h3>换一台设备，对话依然继续。</h3>
+          <p>登录同一账号，在手机、平板和 Web 之间同步普通助手会话，接着上次的进度聊。临时对话不参与同步。</p>
+          <p class="device-labels" aria-label="支持平台"><span>Android</span><span>iOS / iPadOS</span><span>Web</span></p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section furry-section" id="furry" aria-labelledby="furry-title">
+      <div class="container">
+        <div class="section-heading" data-reveal>
+          <p class="eyebrow"><span>03</span> <span>兽圈专属</span></p>
+          <h2 id="furry-title">为热爱，多做一点。</h2>
+          <p>从查兽聚到整理原创角色和稿件，让灵感和热爱有地方可放。</p>
+        </div>
+        <div class="furry-layout">
+          <article class="furry-event">
+            <p class="eyebrow">01 / FCC</p>
+            <h3>兽聚探索</h3>
+            <p>用一句话查找 FCC 收录的兽聚，查看日期、地点与详情。iOS 16 及以上可从 Siri 快捷指令打开 App 查看结果。</p>
+            <div class="event-example">
+              <small>FCC 历史活动示例</small>
+              <strong data-site-i18n-ignore>极兽聚 · 棱彩演化</strong>
+              <p><time datetime="2026-08-02">2026/08/02</time> · <span>上海世贸展馆</span></p>
+              <a class="text-link" href="https://www.furrycons.cn/furrychina/2026-aug-shanghai-con">查看 FCC 活动详情 <span class="external-arrow" aria-hidden="true"></span></a>
+            </div>
+          </article>
+          <article class="furry-oc">
+            <p class="eyebrow"><span>02 /</span> <span>原创角色</span></p>
+            <h3>OC 档案</h3>
+            <p>在 Android 或 iOS App 中为不同的原创角色建档，整理头像与设定参考图。角色档案也可用于限定 AI 的稿件查询范围。</p>
+            <a class="text-link" href="shoushe.html">霜蓝原创角色设定图 <span class="external-arrow" aria-hidden="true"></span></a>
+          </article>
+          <article class="furry-artwork">
+            <p class="eyebrow"><span>03 /</span> <span>角色画廊</span></p>
+            <h3>给每一份稿件一个位置。</h3>
+            <p>在 App 的角色相册集中查看稿件，批量选择图片上传，并将作品与角色档案关联。</p>
+          </article>
+          <article class="furry-query">
+            <p class="eyebrow"><span>04 /</span> <span>AI 稿件查询</span></p>
+            <h3>想找哪张，用一句话问。</h3>
+            <p>在 App 的助手模式中查找本人已完成分析的稿件。可按角色名、关键词或画面属性筛选；角色设定参考图不在检索范围内。</p>
+            <blockquote class="sample"><small>查询示例</small><p>找我第二只 OC 的蓝色单人雪景稿件。</p></blockquote>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section container" id="personalize" aria-labelledby="personalize-title">
+      <div class="section-heading" data-reveal>
+        <p class="eyebrow"><span>04</span> <span>个性化</span></p>
+        <h2 id="personalize-title">每个人，都有自己的霜蓝。</h2>
+      </div>
+      <div class="personal-grid">
+        <div class="accent-preview" data-accent="blue">
+          <div class="accent-sample"><img src="p/branding/sunland-logo-transparent.png" width="42" height="42" loading="lazy" alt=""><strong>霜蓝 AI</strong><span aria-hidden="true">✦</span></div>
+          <fieldset>
+            <legend>预览强调色</legend>
+            <label><input type="radio" name="accent" value="blue" checked><span>霜蓝</span></label>
+            <label><input type="radio" name="accent" value="teal"><span>青绿</span></label>
+            <label><input type="radio" name="accent" value="violet"><span>淡紫</span></label>
+          </fieldset>
+        </div>
+        <div class="personal-copy">
+          <h3>把界面调成你喜欢的样子。</h3>
+          <p>在 App 中选择强调色与深浅主题。App 和 Web 的成就收藏可回顾已解锁的虚拟勋章。</p>
+          <div class="badge-display" aria-label="官方成就勋章示例">
+            <img src="p/product/badge-first-meeting.webp" width="224" height="224" alt="" loading="lazy" decoding="async">
+            <img src="p/product/badge-across-screens.webp" width="224" height="224" alt="" loading="lazy" decoding="async">
+            <img src="p/product/badge-new-sprout.webp" width="224" height="224" alt="" loading="lazy" decoding="async">
+          </div>
+          <a class="text-link" href="achievements.html"><span>查看成就收藏</span> <span class="external-arrow" aria-hidden="true"></span></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section privacy-section" aria-labelledby="privacy-title">
+      <div class="container privacy-layout">
+        <div class="section-heading" data-reveal>
+          <p class="eyebrow"><span>05</span> <span>隐私与控制</span></p>
+          <h2 id="privacy-title">哪些信息留下，由你决定。</h2>
+          <a class="text-link" href="privacy.html">隐私政策 <span class="external-arrow" aria-hidden="true"></span></a>
+        </div>
+        <dl class="privacy-list">
+          <div><dt>临时对话</dt><dd>临时对话不加入历史、不参与同步，也不读写全局记忆。</dd></div>
+          <div><dt>记忆管理</dt><dd>全局记忆默认关闭，可按需要启用或关闭。</dd></div>
+          <div><dt>位置权限</dt><dd>按需要允许或拒绝位置访问，也可在设备或浏览器中撤销授权。</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section container" id="download" tabindex="-1" aria-labelledby="download-title">
+      <div class="section-heading" data-reveal>
+        <p class="eyebrow"><span>06</span> <span>下载客户端</span></p>
+        <h2 id="download-title">下一站，与你相见。</h2>
+        <p>安装正式客户端，或在浏览器里开启对话。</p>
+      </div>
+      <div class="platforms">
+        <article class="platform" data-platform="android">
+          <div class="platform-heading"><img src="p/logo-android-new.png" width="40" height="40" alt=""><h3>Android</h3><span class="recommended" hidden>推荐</span></div>
+          <p>适用于 Android 7.0 及以上版本。</p>
+          <a class="button primary" data-download-button="android" aria-disabled="true">
+            <span>下载 Android APK</span><span aria-hidden="true">↓</span>
           </a>
+          <p class="release-meta" data-site-i18n-ignore><span data-release-version>APK</span><span data-release-size hidden></span></p>
+        </article>
+        <article class="platform" data-platform="ios">
+          <div class="platform-heading"><img src="p/apple-11.png" width="40" height="40" alt=""><h3>iOS / iPadOS</h3><span class="recommended" hidden>推荐</span></div>
+          <p>适用于 iOS / iPadOS 15.5 及以上。未签名 IPA，需自行签名；备份前不要卸载旧版。</p>
+          <a class="button primary" data-download-button="ios" aria-disabled="true">
+            <span>下载 Apple IPA</span><span aria-hidden="true">↓</span>
+          </a>
+          <p class="release-meta" data-site-i18n-ignore><span data-release-version>IPA</span><span data-release-size hidden></span></p>
+          <a href="p/video/ipa-install-guide.mp4" class="text-link install-guide-link" target="_blank" rel="noopener">观看 IPA 安装教程</a>
+        </article>
+        <article class="platform" data-platform="web">
+          <div class="platform-heading"><span class="web-mark" aria-hidden="true"><span class="external-arrow"></span></span><h3>Web</h3><span class="recommended" hidden>推荐</span></div>
+          <p>无需安装，在浏览器中登录后即可开始对话。</p>
+          <a class="button primary" href="ai.html"><span>在线体验</span><span class="external-arrow" aria-hidden="true"></span></a>
+        </article>
+      </div>
+      <p class="release-status" role="status" hidden>暂时无法获取安装包链接。请重试，或查看正式发布记录。</p>
+      <noscript><p>请开启 JavaScript 以获取正式安装包链接。</p></noscript>
+      <section class="changelog" id="changelog" tabindex="-1" aria-labelledby="changelog-title">
+        <div>
+          <p class="eyebrow">客户端发布</p>
+          <h3 id="changelog-title">更新日志</h3>
+          <p class="release-date" hidden><span>更新于</span> <time data-site-i18n-ignore></time></p>
+          <a class="text-link" href="https://github.com/ikun-1145/xixi/commits/main/update.json"><span>正式发布记录</span> <span class="external-arrow" aria-hidden="true"></span></a>
         </div>
-      </div>
-
-      <div class="scroll-arrow" id="scrollArrow">
-        <span data-i18n="scroll">探索更多</span>
-        <div class="scroll-line"></div>
-      </div>
+        <div class="release-notes" data-site-i18n-ignore data-release-description hidden></div>
+      </section>
     </section>
+  </main>
 
-    <!-- ═══════════════════════ FEATURES ═══════════════════════ -->
-    <section class="section" id="features">
-      <div class="inner">
-        <div class="section-header">
-          <div class="s-eyebrow" data-obs data-i18n="featEyebrow">核心能力</div>
-          <h2 class="s-title" data-obs data-i18n="featTitle">不止于对话</h2>
-          <p class="s-desc" data-obs data-i18n="featDesc">融合前沿 AI 技术，打造全方位智能助手</p>
-        </div>
-
-        <div class="feature-grid">
-          <div class="feature-card" data-obs>
-            <div class="feature-icon"><span class="ui-svg-icon icon-message" aria-hidden="true"></span></div>
-            <div class="feature-title" data-i18n="feat1Title">智能对话</div>
-            <div class="feature-desc" data-i18n="feat1Desc">理解上下文，感知情绪，像真人一样自然交流</div>
-            <div class="feature-stat" data-i18n="feat1Stat">多轮深度对话</div>
-          </div>
-          <div class="feature-card" data-obs>
-            <div class="feature-icon"><span class="ui-svg-icon icon-zap" aria-hidden="true"></span></div>
-            <div class="feature-title" data-i18n="feat2Title">极速响应</div>
-            <div class="feature-desc" data-i18n="feat2Desc">流式输出，毫秒级首字延迟，沟通零等待</div>
-            <div class="feature-stat" data-i18n="feat2Stat">&lt; 500ms 首字延迟</div>
-          </div>
-          <div class="feature-card" data-obs>
-            <div class="feature-icon"><span class="ui-svg-icon icon-palette" aria-hidden="true"></span></div>
-            <div class="feature-title" data-i18n="feat3Title">深度创作</div>
-            <div class="feature-desc" data-i18n="feat3Desc">从文案撰写到创意发散，激发无限灵感</div>
-            <div class="feature-stat" data-i18n="feat3Stat">全场景创作辅助</div>
-          </div>
-          <div class="feature-card" data-obs>
-            <div class="feature-icon"><span class="ui-svg-icon icon-monitor" aria-hidden="true"></span></div>
-            <div class="feature-title" data-i18n="feat4Title">编程助手</div>
-            <div class="feature-desc" data-i18n="feat4Desc">代码生成、调试、解释，开发效率倍增</div>
-            <div class="feature-stat" data-i18n="feat4Stat">多语言代码支持</div>
-          </div>
-        </div>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="brand" href="#hero"><img src="p/branding/sunland-logo-transparent.png" width="32" height="32" alt=""><span>霜蓝 AI</span></a>
+        <p>© 2024–2026 Sunland</p>
       </div>
-    </section>
-
-    <div class="divider"></div>
-
-    <!-- ═══════════════════════ SHOWCASE ═══════════════════════ -->
-    <section class="section" id="showcase">
-      <div class="inner">
-        <div class="section-header">
-          <div class="s-eyebrow" data-obs data-i18n="showEyebrow">交互演示</div>
-          <h2 class="s-title" data-obs data-i18n="showTitle">真实的对话体验</h2>
-          <p class="s-desc" data-obs data-i18n="showDesc">沉浸式交互，让每一次对话都充满期待</p>
-        </div>
-
-        <div class="showcase-wrap" data-obs>
-          <div class="chat-window">
-            <div class="chat-header">
-              <img src="p/branding/sunland-logo-transparent.png" alt="霜蓝 AI" class="chat-header-icon">
-              <div class="chat-header-info">
-                <div class="chat-header-name">霜蓝 AI</div>
-                <div class="chat-header-status">
-                  <span class="status-dot"></span>
-                  <span data-i18n="chatStatus">在线</span>
-                </div>
-              </div>
-            </div>
-            <div class="chat-body" id="chatBody">
-              <div class="chat-msg user" style="animation-delay:0.3s">
-                <div class="chat-bubble" data-i18n="chatUserMsg">你好，霜蓝！你能帮我写一段关于科技未来的文案吗？</div>
-              </div>
-              <div class="chat-msg ai" id="aiMsg1" style="animation-delay:0.8s">
-                <img src="p/branding/sunland-logo-transparent.png" alt="霜蓝 AI" class="chat-avatar">
-                <div class="chat-bubble" id="aiBubble1">
-                  <span id="typewriter1"></span><span class="typing-cursor" id="cursor1"></span>
-                </div>
-              </div>
-            </div>
-            <div class="chat-input-bar">
-              <div class="chat-input-placeholder" data-i18n="chatPlaceholder">输入消息...</div>
-              <button class="chat-send-btn">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
+      <div class="footer-links">
+        <a href="privacy.html">隐私政策</a><a href="xukexieyi.html">许可协议</a><a href="ai_settings.html">Pro 会员</a>
       </div>
-    </section>
-
-    <div class="divider"></div>
-
-    <!-- ═══════════════════════ DOWNLOAD ═══════════════════════ -->
-    <section class="section dl-section" id="download">
-      <div class="inner">
-        <div class="section-header">
-          <div class="s-eyebrow" data-obs data-i18n="dlEyebrow">下载</div>
-          <h2 class="s-title" data-obs data-i18n="dlTitle">获取霜蓝 AI</h2>
-          <p class="s-desc" data-obs data-i18n="dlDesc">开启你的智能对话之旅</p>
-        </div>
-
-        <div class="dl-card" data-obs>
-          <div class="dl-orb"></div>
-          <div class="dl-orb-2"></div>
-
-          <div class="dl-title" data-i18n="dlCardTitle">Android 与 iOS 下载</div>
-          <div class="dl-desc" data-i18n="dlCardDesc">Android 7.0+；iOS 提供未签名 IPA，需自行签名。数据保留取决于签名与安装方式，备份前不要卸载旧版。</div>
-          <p class="dl-release-note" data-release-description hidden></p>
-
-          <div class="platform-badge">
-            <span class="ui-svg-icon icon-smartphone" aria-hidden="true"></span>
-            <span data-i18n="dlBadge">Android APK · Apple IPA</span>
-          </div>
-
-          <div class="download-actions">
-            <a href=""
-               class="btn-dl"
-               data-download-button="android"
-               aria-disabled="true"
-               tabindex="-1">
-              <span class="download-platform-mark download-platform-mark--android" aria-hidden="true">
-                <img src="p/logo-android-new.png" alt="" class="download-badge-img">
-              </span>
-              <span class="download-copy">
-                <span class="download-label" data-i18n="dlAndroidBtn">立即下载 Android APK</span>
-                <span class="download-detail" data-release-version>APK · …</span>
-              </span>
-              <span class="download-arrow" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14"/>
-                </svg>
-              </span>
-            </a>
-            <a href=""
-               class="btn-dl"
-               data-download-button="ios"
-               aria-disabled="true"
-               tabindex="-1">
-              <span class="download-platform-mark download-platform-mark--apple" aria-hidden="true">
-                <img src="p/apple-11.png" alt="" class="download-badge-img">
-              </span>
-              <span class="download-copy">
-                <span class="download-label" data-i18n="dlIosBtn">立即下载 Apple IPA</span>
-                <span class="download-detail" data-release-version>IPA · …</span>
-              </span>
-              <span class="download-arrow" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14"/>
-                </svg>
-              </span>
-            </a>
-            <a href="p/video/ipa-install-guide.mp4"
-               class="install-guide-link"
-               target="_blank"
-               rel="noopener">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9"/>
-                <path d="m10 8 6 4-6 4V8z"/>
-              </svg>
-              <span data-i18n="dlIosGuide">观看 IPA 安装教程</span>
-            </a>
-          </div>
-
-          <div class="dl-meta">
-            <div class="dl-meta-item"><span class="ui-svg-icon icon-package" aria-hidden="true"></span><span data-i18n="dlMeta1">直链下载</span></div>
-            <div class="dl-meta-item"><span class="ui-svg-icon icon-shield-check" aria-hidden="true"></span><span data-i18n="dlMeta2">安全可信</span></div>
-            <div class="dl-meta-item"><span class="ui-svg-icon icon-refresh" aria-hidden="true"></span><span data-i18n="dlMeta4">持续更新</span></div>
-          </div>
-        </div>
+      <div class="preferences">
+        <label><span>主题</span><select id="theme-select"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+        <label><span>语言</span><select id="language-select" data-site-i18n-ignore><option value="zh" lang="zh-Hans">简体中文</option><option value="zh-Hant" lang="zh-Hant">繁體中文</option><option value="en" lang="en">English</option><option value="ja" lang="ja">日本語</option><option value="ko" lang="ko">한국어</option><option value="es" lang="es">Español</option></select></label>
       </div>
-    </section>
-
-    <div class="divider"></div>
-
-    <!-- ═══════════════════════ FOOTER ═══════════════════════ -->
-    <footer>
-      <div class="foot-inner">
-        <div class="foot-logo">
-          <img src="p/branding/sunland-logo-transparent.png" alt="霜蓝 AI" class="foot-logo-img">
-          <span class="foot-logo-name">霜蓝 AI</span>
-        </div>
-
-        <div class="foot-links">
-          <a href="privacy.html" class="foot-link" data-i18n="footerPrivacy">隐私政策</a>
-          <a href="xukexieyi.html" class="foot-link" data-i18n="footerTerms">许可协议</a>
-        </div>
-
-        <div class="foot-divider"></div>
-
-        <div class="foot-copy" data-i18n="footerCopy">
-          Copyright © 2024-2026 霜蓝, All Rights Reserved.
-        </div>
-      </div>
-    </footer>
-
-  </div><!-- .wrap -->
-
-  <script src="p/vendor/supabase-2.110.7.js"></script>
-  <script type="module" src="ai/maintenance.js?v=20260905-1"></script>
-  <script>
-  /* ═══════════════════════════════════════════════════════════
-     I18N — Language sync with index.html
-  ═══════════════════════════════════════════════════════════ */
-  const i18n = {
-    zh: {
-      pageTitle: "霜蓝 AI — 智能对话助手",
-      title: "霜蓝 AI",
-      tagline: "重新定义智能交互",
-      subtitle: "深度集成先进大语言模型，为每位用户带来流畅、智能、有温度的对话体验",
-      cta: "立即下载",
-      scroll: "探索更多",
-      featEyebrow: "核心能力",
-      featTitle: "不止于对话",
-      featDesc: "融合前沿 AI 技术，打造全方位智能助手",
-      feat1Title: "智能对话",
-      feat1Desc: "理解上下文，感知情绪，像真人一样自然交流",
-      feat1Stat: "多轮深度对话",
-      feat2Title: "极速响应",
-      feat2Desc: "流式输出，毫秒级首字延迟，沟通零等待",
-      feat2Stat: "< 500ms 首字延迟",
-      feat3Title: "深度创作",
-      feat3Desc: "从文案撰写到创意发散，激发无限灵感",
-      feat3Stat: "全场景创作辅助",
-      feat4Title: "编程助手",
-      feat4Desc: "代码生成、调试、解释，开发效率倍增",
-      feat4Stat: "多语言代码支持",
-      showEyebrow: "交互演示",
-      showTitle: "真实的对话体验",
-      showDesc: "沉浸式交互，让每一次对话都充满期待",
-      chatStatus: "在线",
-      chatUserMsg: "你好，霜蓝！你能帮我写一段关于科技未来的文案吗？",
-      aiResponse: "当然可以！当硅基智慧与碳基思维交织，未来的科技不再是冰冷的工具，而是懂你、伴你、成就你的伙伴。",
-      chatPlaceholder: "输入消息...",
-      dlEyebrow: "下载",
-      dlTitle: "获取霜蓝 AI",
-      dlDesc: "开启你的智能对话之旅",
-      dlCardTitle: "Android 与 iOS 下载",
-      dlCardDesc: "Android 7.0+；iOS 提供未签名 IPA，需自行签名。数据保留取决于签名与安装方式，备份前不要卸载旧版。",
-      dlBadge: "Android APK · Apple IPA",
-      dlAndroidBtn: "立即下载 Android APK",
-      dlIosBtn: "立即下载 Apple IPA",
-      dlIosGuide: "观看 IPA 安装教程",
-      dlMeta1: "直链下载",
-      dlMeta2: "安全可信",
-      dlMeta4: "持续更新",
-      footerPrivacy: "隐私政策",
-      footerTerms: "许可协议",
-      footerCopy: "Copyright © 2024-2026 霜蓝, All Rights Reserved."
-    },
-    en: {
-      pageTitle: "Sunland AI — AI Chat Assistant",
-      title: "Sunland AI",
-      tagline: "Redefining Intelligent Interaction",
-      subtitle: "Deeply integrated with advanced LLMs, delivering fluid, intelligent, and warm conversational experiences for everyone.",
-      cta: "Download Now",
-      scroll: "Explore More",
-      featEyebrow: "Core Capabilities",
-      featTitle: "Beyond Conversation",
-      featDesc: "Fusing cutting-edge AI technology to build an all-around intelligent assistant",
-      feat1Title: "Smart Dialogue",
-      feat1Desc: "Understands context, senses emotion, communicates as naturally as a real person",
-      feat1Stat: "Multi-turn deep dialogue",
-      feat2Title: "Lightning Fast",
-      feat2Desc: "Streaming output, sub-second first-token latency, zero wait time",
-      feat2Stat: "< 500ms first-token latency",
-      feat3Title: "Deep Creation",
-      feat3Desc: "From copywriting to creative brainstorming, sparking unlimited inspiration",
-      feat3Stat: "Full-scene creative aid",
-      feat4Title: "Coding Assistant",
-      feat4Desc: "Code generation, debugging, and explanation — double your dev efficiency",
-      feat4Stat: "Multi-language code support",
-      showEyebrow: "Live Demo",
-      showTitle: "Real Conversation Experience",
-      showDesc: "Immersive interaction that makes every conversation exciting",
-      chatStatus: "Online",
-      chatUserMsg: "Hi, Sunland AI! Can you help me write a piece about the future of technology?",
-      aiResponse: "Absolutely! When silicon intelligence intertwines with carbon-based thinking, technology of the future is no longer a cold tool, but a companion that understands you, stays with you, and empowers you.",
-      chatPlaceholder: "Type a message...",
-      dlEyebrow: "Download",
-      dlTitle: "Get Sunland AI",
-      dlDesc: "Start your intelligent conversation journey",
-      dlCardTitle: "Android & iOS Downloads",
-      dlCardDesc: "Android 7.0+; iOS provides an unsigned IPA for personal signing. Data retention depends on signing and installation; back up before removing the old app.",
-      dlBadge: "Android APK · Apple IPA",
-      dlAndroidBtn: "Download Android APK",
-      dlIosBtn: "Download Apple IPA",
-      dlIosGuide: "Watch the IPA installation guide",
-      dlMeta1: "Direct Link",
-      dlMeta2: "Safe & Trusted",
-      dlMeta4: "Continuous Updates",
-      footerPrivacy: "Privacy Policy",
-      footerTerms: "License Agreement",
-      footerCopy: "Copyright © 2024-2026 FrostBlue. All Rights Reserved."
-    },
-    ja: {
-      pageTitle: "Sunland AI — AIチャットアシスタント",
-      title: "Sunland AI",
-      tagline: "インテリジェントな対話を再定義する",
-      subtitle: "最先端の大規模言語モデルを深く統合し、誰にでも滑らかで、知的で、温かみのある対話体験を提供します。",
-      cta: "今すぐダウンロード",
-      scroll: "もっと見る",
-      featEyebrow: "核心能力",
-      featTitle: "対話を超えて",
-      featDesc: "最先端の AI 技術を融合し、全方位のインテリジェントアシスタントを構築",
-      feat1Title: "スマート対話",
-      feat1Desc: "文脈を理解し、感情を感じ取り、まるで人間のように自然に交流する",
-      feat1Stat: "多ターン深層対話",
-      feat2Title: "超速応答",
-      feat2Desc: "ストリーミング出力、ミリ秒級の初回応答、待ち時間ゼロ",
-      feat2Stat: "初回応答 < 500ms",
-      feat3Title: "深層創作",
-      feat3Desc: "文案作成から創意発散まで、無限のインスピレーションを引き出す",
-      feat3Stat: "全シーン創作支援",
-      feat4Title: "コーディング支援",
-      feat4Desc: "コード生成、デバッグ、解説 — 開発効率を倍増",
-      feat4Stat: "多言語コード対応",
-      showEyebrow: "インタラクションデモ",
-      showTitle: "リアルな対話体験",
-      showDesc: "没入型のインタラクションで、すべての対話を期待に満ちたものに",
-      chatStatus: "オンライン",
-      chatUserMsg: "こんにちは、Sunland AI！テクノロジーの未来についての文案を書いてもらえますか？",
-      aiResponse: "もちろんです！シリコン知能と炭素系思考が交差する時、未来のテクノロジーは冷たい道具ではなく、あなたを理解し、伴い、そして成し遂げるパートナーになります。",
-      chatPlaceholder: "メッセージを入力...",
-      dlEyebrow: "ダウンロード",
-      dlTitle: "Sunland AI を入手",
-      dlDesc: "インテリジェントな対話の旅を始めよう",
-      dlCardTitle: "Android・iOS 版ダウンロード",
-      dlCardDesc: "Android 7.0 以降。iOS は未署名 IPA です。自身で署名し、データ保持は署名・導入方法に依存します。バックアップ前に旧版を削除しないでください。",
-      dlBadge: "Android APK · Apple IPA",
-      dlAndroidBtn: "Android APK をダウンロード",
-      dlIosBtn: "Apple IPA をダウンロード",
-      dlIosGuide: "IPAインストールガイドを見る",
-      dlMeta1: "直リンク",
-      dlMeta2: "安全・信頼",
-      dlMeta4: "継続的アップデート",
-      footerPrivacy: "プライバシーポリシー",
-      footerTerms: "ライセンス契約",
-      footerCopy: "Copyright © 2024-2026 霜蓝. All Rights Reserved."
-    }
-  };
-
-  function applyLang(lang) {
-    const t = i18n[lang] || i18n.zh;
-    document.querySelectorAll('[data-i18n]').forEach(el => {
-      const key = el.dataset.i18n;
-      if (t[key]) {
-        if (el.tagName === 'TITLE') el.textContent = t[key];
-        else el.textContent = t[key];
-      }
-    });
-    // Store for other pages
-    localStorage.setItem('lang', lang);
-  }
-
-  // Detect language from localStorage (set by index.html) or browser
-  document.addEventListener('DOMContentLoaded', function initLang() {
-    const supported = ['zh', 'zh-Hant', 'en', 'ja', 'ko', 'es'];
-    const htmlLang = { zh: 'zh-Hans', 'zh-Hant': 'zh-Hant', en: 'en', ja: 'ja', ko: 'ko', es: 'es' };
-    const saved = window.SiteI18n?.normalizeLanguage(localStorage.getItem('lang'));
-    if (saved && supported.includes(saved)) {
-      applyLang(saved);
-      document.documentElement.lang = htmlLang[saved];
-      return;
-    }
-    const raw = navigator.language || navigator.userLanguage || 'zh';
-    const browser = raw.toLowerCase();
-    let detected = 'zh';
-    if (/^zh-(hant|tw|hk|mo)/.test(browser)) detected = 'zh-Hant';
-    else if (browser.startsWith('zh')) detected = 'zh';
-    else if (browser.startsWith('ja')) detected = 'ja';
-    else if (browser.startsWith('ko')) detected = 'ko';
-    else if (browser.startsWith('es')) detected = 'es';
-    else detected = 'en';
-    applyLang(detected);
-    document.documentElement.lang = htmlLang[detected];
-  }, { once: true });
-
-  /* ═══════════════════════════════════════════════════════════
-     BACKGROUND CANVAS — Particle Network + Core Sphere
-  ═══════════════════════════════════════════════════════════ */
-  (function() {
-    const cvs = document.getElementById('bg-canvas');
-    const ctx = cvs.getContext('2d');
-    let W, H, particles = [];
-
-    function resize() {
-      W = cvs.width = window.innerWidth;
-      H = cvs.height = window.innerHeight;
-    }
-    resize();
-    window.addEventListener('resize', resize);
-
-    const N = 100;
-    for (let i = 0; i < N; i++) {
-      particles.push({
-        x: Math.random() * W,
-        y: Math.random() * H,
-        vx: (Math.random() - 0.5) * 0.4,
-        vy: (Math.random() - 0.5) * 0.4,
-        r: Math.random() * 1.6 + 0.4,
-        a: Math.random() * 0.5 + 0.08,
-        ad: Math.random() > 0.5 ? 1 : -1,
-        as: Math.random() * 0.003 + 0.001,
-      });
-    }
-
-    let mouse = { x: -9999, y: -9999 };
-    let mouseParallax = { x: 0, y: 0 };
-    window.addEventListener('mousemove', e => {
-      mouse.x = e.clientX;
-      mouse.y = e.clientY;
-      mouseParallax.x = (e.clientX / W - 0.5) * 30;
-      mouseParallax.y = (e.clientY / H - 0.5) * 30;
-    });
-    window.addEventListener('mouseleave', () => {
-      mouse.x = -9999; mouse.y = -9999;
-    });
-
-    let tick = 0;
-    function frame() {
-      tick++;
-      ctx.clearRect(0, 0, W, H);
-
-      // Deep gradient background
-      const bg = ctx.createRadialGradient(W/2 + mouseParallax.x, H*0.42 + mouseParallax.y, 0, W/2 + mouseParallax.x, H*0.42 + mouseParallax.y, Math.max(W, H)*0.9);
-      bg.addColorStop(0, '#13182e');
-      bg.addColorStop(1, '#070914');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-
-      // Center glow (subtle)
-      const cg = ctx.createRadialGradient(W/2 + mouseParallax.x, H*0.4 + mouseParallax.y, 0, W/2 + mouseParallax.x, H*0.4 + mouseParallax.y, 500);
-      cg.addColorStop(0, 'rgba(113,248,252,0.035)');
-      cg.addColorStop(1, 'transparent');
-      ctx.fillStyle = cg;
-      ctx.fillRect(0, 0, W, H);
-
-      // Core sphere (centered, parallax)
-      const cx = W/2 + mouseParallax.x * 0.6;
-      const cy = H * 0.38 + mouseParallax.y * 0.6;
-      const radius = Math.min(W, H) * 0.18;
-      const sphereGrad = ctx.createRadialGradient(cx - radius*0.3, cy - radius*0.3, radius*0.1, cx, cy, radius);
-      sphereGrad.addColorStop(0, 'rgba(113,248,252,0.25)');
-      sphereGrad.addColorStop(0.3, 'rgba(62,237,231,0.12)');
-      sphereGrad.addColorStop(0.7, 'rgba(18,24,55,0.3)');
-      sphereGrad.addColorStop(1, 'rgba(7,9,20,0.6)');
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI*2);
-      ctx.fillStyle = sphereGrad;
-      ctx.fill();
-      // Sphere glow ring
-      const ringGrad = ctx.createRadialGradient(cx, cy, radius*0.92, cx, cy, radius*1.08);
-      ringGrad.addColorStop(0, 'rgba(113,248,252,0.15)');
-      ringGrad.addColorStop(1, 'transparent');
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius*1.08, 0, Math.PI*2);
-      ctx.fillStyle = ringGrad;
-      ctx.fill();
-
-      // Orbiting particles around core
-      const orbitCount = 28;
-      const orbitRadius = radius * 1.35;
-      for (let i = 0; i < orbitCount; i++) {
-        const angle = (tick * 0.008 + i * (Math.PI * 2 / orbitCount)) % (Math.PI * 2);
-        const tilt = Math.sin(tick * 0.003 + i * 0.7) * 0.3;
-        const ox = cx + Math.cos(angle) * orbitRadius * (1 + tilt * 0.3);
-        const oy = cy + Math.sin(angle) * orbitRadius * 0.6 * (1 + tilt * 0.2);
-        const oa = 0.25 + Math.sin(tick * 0.01 + i) * 0.15;
-        ctx.beginPath();
-        ctx.arc(ox, oy, 1.2 + Math.sin(tick * 0.02 + i) * 0.6, 0, Math.PI*2);
-        ctx.fillStyle = `rgba(113,248,252,${oa})`;
-        ctx.fill();
-      }
-
-      // Update & draw network particles
-      particles.forEach(p => {
-        p.x += p.vx + mouseParallax.x * 0.002;
-        p.y += p.vy + mouseParallax.y * 0.002;
-        if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
-        if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
-        p.a += p.ad * p.as;
-        if (p.a > 0.6 || p.a < 0.06) p.ad *= -1;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(113,248,252,${p.a})`;
-        ctx.fill();
-      });
-
-      // Connections
-      const MAX = 140;
-      for (let i = 0; i < particles.length; i++) {
-        for (let j = i + 1; j < particles.length; j++) {
-          const dx = particles[i].x - particles[j].x;
-          const dy = particles[i].y - particles[j].y;
-          const d = Math.sqrt(dx*dx + dy*dy);
-          if (d < MAX) {
-            ctx.beginPath();
-            ctx.moveTo(particles[i].x, particles[i].y);
-            ctx.lineTo(particles[j].x, particles[j].y);
-            ctx.strokeStyle = `rgba(113,248,252,${(1 - d/MAX) * 0.08})`;
-            ctx.lineWidth = 0.5;
-            ctx.stroke();
-          }
-        }
-        // Mouse connections
-        const mdx = particles[i].x - mouse.x;
-        const mdy = particles[i].y - mouse.y;
-        const md = Math.sqrt(mdx*mdx + mdy*mdy);
-        if (md < 180) {
-          ctx.beginPath();
-          ctx.moveTo(particles[i].x, particles[i].y);
-          ctx.lineTo(mouse.x, mouse.y);
-          ctx.strokeStyle = `rgba(113,248,252,${(1 - md/180) * 0.2})`;
-          ctx.lineWidth = 0.7;
-          ctx.stroke();
-        }
-      }
-
-      requestAnimationFrame(frame);
-    }
-    frame();
-  })();
-
-  /* ═══════════════════════════════════════════════════════════
-     3D CORE SPHERE CANVAS (hero decoration)
-  ═══════════════════════════════════════════════════════════ */
-  (function() {
-    const cvs = document.getElementById('core-canvas');
-    if (!cvs) return;
-    const ctx = cvs.getContext('2d');
-    let W, H, tick = 0;
-
-    function resize() {
-      const rect = cvs.parentElement.getBoundingClientRect();
-      W = cvs.width = rect.width * window.devicePixelRatio;
-      H = cvs.height = rect.height * window.devicePixelRatio;
-      ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
-    }
-    resize();
-    window.addEventListener('resize', resize);
-
-    const particles = [];
-    const P = 60;
-    for (let i = 0; i < P; i++) {
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      particles.push({
-        theta, phi,
-        vTheta: (Math.random() - 0.5) * 0.01,
-        vPhi: (Math.random() - 0.5) * 0.005,
-        r: Math.random() * 1.5 + 0.5,
-        a: Math.random() * 0.6 + 0.2,
-      });
-    }
-
-    let mouse = { x: 0, y: 0 };
-    cvs.parentElement.addEventListener('mousemove', e => {
-      const rect = cvs.parentElement.getBoundingClientRect();
-      mouse.x = (e.clientX - rect.left - rect.width/2) / rect.width;
-      mouse.y = (e.clientY - rect.top - rect.height/2) / rect.height;
-    });
-    cvs.parentElement.addEventListener('mouseleave', () => { mouse.x = 0; mouse.y = 0; });
-
-    function draw() {
-      tick++;
-      const rect = cvs.parentElement.getBoundingClientRect();
-      const w = rect.width, h = rect.height;
-      ctx.clearRect(0, 0, w, h);
-      const cx = w/2, cy = h/2;
-      const radius = Math.min(w, h) * 0.35;
-
-      // Rotation offset from mouse
-      const rotX = mouse.y * 0.4;
-      const rotY = mouse.x * 0.4;
-      const timeRot = tick * 0.003;
-
-      // Draw sphere surface glow
-      const sphereGrad = ctx.createRadialGradient(cx, cy, radius * 0.3, cx, cy, radius);
-      sphereGrad.addColorStop(0, 'rgba(113,248,252,0.06)');
-      sphereGrad.addColorStop(0.5, 'rgba(62,237,231,0.03)');
-      sphereGrad.addColorStop(1, 'rgba(7,9,20,0.15)');
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI*2);
-      ctx.fillStyle = sphereGrad;
-      ctx.fill();
-
-      // Draw orbiting particles
-      const pts = particles.map(p => {
-        p.theta += p.vTheta + timeRot * 0.1;
-        p.phi += p.vPhi;
-        const x3 = Math.sin(p.phi) * Math.cos(p.theta) * radius;
-        const y3 = Math.cos(p.phi) * radius;
-        const z3 = Math.sin(p.phi) * Math.sin(p.theta) * radius;
-        // Rotate
-        const rx = x3;
-        const ry = y3 * Math.cos(rotX) - z3 * Math.sin(rotX);
-        const rz = y3 * Math.sin(rotX) + z3 * Math.cos(rotX);
-        const rrx = rx * Math.cos(rotY) + rz * Math.sin(rotY);
-        const rry = ry;
-        const rrz = -rx * Math.sin(rotY) + rz * Math.cos(rotY);
-        return { x: cx + rrx, y: cy + rry, z: rrz, a: p.a, r: p.r };
-      }).sort((a, b) => a.z - b.z);
-
-      pts.forEach(p => {
-        const scale = 1 + p.z / radius * 0.3;
-        const alpha = p.a * (0.5 + p.z / radius * 0.5);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r * scale, 0, Math.PI*2);
-        ctx.fillStyle = `rgba(113,248,252,${Math.max(0, alpha)})`;
-        ctx.fill();
-      });
-
-      // Wireframe rings
-      const ringCount = 4;
-      for (let ri = 0; ri < ringCount; ri++) {
-        const ringRadius = radius * (0.6 + ri * 0.15);
-        const tilt = (ri + 1) * 0.35 + rotX * 0.3;
-        ctx.beginPath();
-        for (let a = 0; a <= Math.PI*2; a += 0.08) {
-          const rx = Math.cos(a + timeRot * (0.3 + ri * 0.1)) * ringRadius;
-          const ry = Math.sin(a + timeRot * (0.3 + ri * 0.1)) * ringRadius * Math.cos(tilt);
-          const rz = Math.sin(a + timeRot * (0.3 + ri * 0.1)) * ringRadius * Math.sin(tilt);
-          const rrx = rx * Math.cos(rotY) + rz * Math.sin(rotY);
-          const rry = ry;
-          if (a === 0) ctx.moveTo(cx + rrx, cy + rry);
-          else ctx.lineTo(cx + rrx, cy + rry);
-        }
-        ctx.closePath();
-        ctx.strokeStyle = `rgba(113,248,252,${0.06 + ri * 0.02})`;
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
-      }
-
-      requestAnimationFrame(draw);
-    }
-    draw();
-  })();
-
-  /* ═══════════════════════════════════════════════════════════
-     SCROLL REVEAL (IntersectionObserver)
-  ═══════════════════════════════════════════════════════════ */
-  (function() {
-    const io = new IntersectionObserver(entries => {
-      entries.forEach(e => {
-        if (e.isIntersecting) e.target.classList.add('on');
-      });
-    }, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
-    document.querySelectorAll('[data-obs]').forEach(el => io.observe(el));
-  })();
-
-  /* ═══════════════════════════════════════════════════════════
-     SMOOTH SCROLL
-  ═══════════════════════════════════════════════════════════ */
-  document.getElementById('hero-cta-btn').addEventListener('click', function(e) {
-    e.preventDefault();
-    document.getElementById('download').scrollIntoView({ behavior: 'smooth' });
-  });
-  document.getElementById('scrollArrow').addEventListener('click', function() {
-    document.getElementById('features').scrollIntoView({ behavior: 'smooth' });
-  });
-
-  /* ═══════════════════════════════════════════════════════════
-     TYPEWRITER EFFECT (Showcase)
-  ═══════════════════════════════════════════════════════════ */
-  (function() {
-    let started = false;
-    const bubble = document.getElementById('aiBubble1');
-    const target = document.getElementById('typewriter1');
-    const cursor = document.getElementById('cursor1');
-    if (!bubble || !target) return;
-
-    const observer = new IntersectionObserver(entries => {
-      if (entries[0].isIntersecting && !started) {
-        started = true;
-        observer.disconnect();
-        // Get current language text
-        const saved = window.SiteI18n?.normalizeLanguage(localStorage.getItem('lang')) || 'zh';
-        const t = i18n[saved] || i18n.zh;
-        const text = i18n[saved]?.aiResponse
-          || window.SiteI18n?.translate(t.aiResponse || i18n.zh.aiResponse, saved)
-          || i18n.zh.aiResponse;
-        let i = 0;
-        function type() {
-          if (i < text.length) {
-            target.textContent += text.charAt(i);
-            i++;
-            setTimeout(type, 30 + Math.random() * 40);
-          } else {
-            cursor.style.display = 'none';
-          }
-        }
-        setTimeout(type, 1200);
-      }
-    }, { threshold: 0.3 });
-    observer.observe(bubble);
-  })();
-
-  /* ═══════════════════════════════════════════════════════════
-     RELEASE MANIFEST
-  ═══════════════════════════════════════════════════════════ */
-  (async function() {
-    const buttons = document.querySelectorAll('[data-download-button]');
-    const isHttpUrl = value => {
-      try { return ['http:', 'https:'].includes(new URL(value).protocol); }
-      catch { return false; }
-    };
-
-    try {
-      const response = await fetch('update.json', { cache: 'no-store' });
-      if (!response.ok) throw new Error(`update manifest returned ${response.status}`);
-      const manifest = await response.json();
-      if (!/^\d+(?:\.\d+)+$/.test(manifest.version) || !Number.isInteger(manifest.build)
-        || !isHttpUrl(manifest.url) || !isHttpUrl(manifest.ipaUrl)) throw new Error('invalid update manifest');
-
-      const version = `v${manifest.version}+${manifest.build}`;
-      // Android and iOS releases can advance independently.
-      const ipaVersion = new URL(manifest.ipaUrl).searchParams.get('v');
-      document.querySelectorAll('[data-release-version]').forEach(detail => {
-        const isAndroid = detail.closest('[data-download-button]').dataset.downloadButton === 'android';
-        detail.textContent = `${isAndroid ? 'APK' : 'IPA'} · ${!isAndroid && ipaVersion ? `v${ipaVersion}` : version}`;
-      });
-      const description = document.querySelector('[data-release-description]');
-      if (typeof manifest.desc === 'string' && manifest.desc.trim()) {
-        description.textContent = manifest.desc.trim();
-        description.hidden = false;
-      }
-      buttons.forEach(button => {
-        button.href = button.dataset.downloadButton === 'android' ? manifest.url : manifest.ipaUrl;
-        button.removeAttribute('aria-disabled');
-        button.removeAttribute('tabindex');
-      });
-    } catch (error) {
-      console.warn('Unable to load the current release manifest.', error);
-    }
-  })();
-
-  /* ═══════════════════════════════════════════════════════════
-     DOWNLOAD MICRO-INTERACTION
-  ═══════════════════════════════════════════════════════════ */
-  (function() {
-    const buttons = document.querySelectorAll('[data-download-button]');
-    if (!buttons.length) return;
-    buttons.forEach(btn => btn.addEventListener('click', function(e) {
-      e.preventDefault();
-      if (btn.getAttribute('aria-disabled') === 'true') return;
-      if (btn.classList.contains('downloading')) return;
-      // Add ripple
-      const ripple = document.createElement('span');
-      ripple.style.cssText = 'position:absolute;border-radius:50%;background:rgba(255,255,255,0.25);transform:scale(0);animation:ripple 0.6s ease-out;pointer-events:none;';
-      const rect = btn.getBoundingClientRect();
-      const size = Math.max(rect.width, rect.height);
-      ripple.style.width = ripple.style.height = size + 'px';
-      ripple.style.left = (e.clientX - rect.left - size/2) + 'px';
-      ripple.style.top = (e.clientY - rect.top - size/2) + 'px';
-      btn.appendChild(ripple);
-      setTimeout(() => ripple.remove(), 600);
-
-      // Downloading state
-      btn.classList.add('downloading');
-      btn.setAttribute('aria-busy', 'true');
-      setTimeout(() => {
-        btn.classList.remove('downloading');
-        btn.removeAttribute('aria-busy');
-        const url = btn.getAttribute('href');
-        if (url) window.location.href = url;
-      }, 650);
-    }));
-
-    // Add ripple keyframe
-    const style = document.createElement('style');
-    style.textContent = '@keyframes ripple { to { transform: scale(4); opacity: 0; } }';
-    document.head.appendChild(style);
-  })();
-  </script>
-
+    </div>
+  </footer>
 </body>
 </html>

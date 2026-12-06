@@ -1,124 +1,103 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 
-const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const downloadHtml = fs.readFileSync(path.join(projectRoot, 'download.html'), 'utf8');
-const updateManifest = JSON.parse(
-  fs.readFileSync(path.join(projectRoot, 'update.json'), 'utf8'),
-);
-const ipaGuidePath = path.join(projectRoot, 'p/video/ipa-install-guide.mp4');
+const read = path => fs.readFileSync(new URL(`../${path}`, import.meta.url));
+const page = read('download.html').toString();
+const currentRelease = JSON.parse(read('update.json'));
 
-test('update manifest provides both release download URLs', () => {
-  assert.match(updateManifest.version, /^\d+(?:\.\d+)+$/u);
-  assert.ok(Number.isInteger(updateManifest.build));
-  assert.ok(new URL(updateManifest.url).protocol.startsWith('http'));
-  assert.ok(new URL(updateManifest.ipaUrl).protocol.startsWith('http'));
-});
-
-test('2.0.3 optional manifest pins verified release assets', () => {
-  assert.equal(updateManifest.version,'2.0.3');
-  assert.equal(updateManifest.build,53);
-  assert.equal(updateManifest.android_min_build,43);
-  assert.equal(updateManifest.force,false);
-  assert.equal(updateManifest.url,'https://api.sunland.dev/v1/download/apk?v=2.0.3%2B53');
-  assert.equal(updateManifest.apk_url,updateManifest.url);
-  assert.equal(updateManifest.apk_sha256,'5dffc2c32c893a26549edd22cd2bb01db177864ac86b870f4e19e18c7e056944');
-  assert.equal(updateManifest.apk_size,134478597);
-  assert.equal(updateManifest.ipaUrl,'https://api.sunland.dev/v1/download/ipa?v=2.0.3%2B53');
-  assert.equal(updateManifest.ipa_unsigned,true);
-  assert.equal(updateManifest.ipa_signing,'unsigned');
-  assert.equal(updateManifest.ipa_sha256,'519995da32ced308d996742d79a370ff184b7968b675357346362380514a8abe');
-  assert.equal(updateManifest.ipa_size,31784312);
-  assert.equal(updateManifest.ios_min_build,43);
-});
-
-test('download page uses Android and unsigned iOS 2.0.3 proxy links and labels', async () => {
-  const dom=new JSDOM(`<a data-download-button="android" aria-disabled="true"><span data-release-version></span></a>
-    <a data-download-button="ios" aria-disabled="true"><span data-release-version></span></a>
-    <p data-release-description hidden></p>`,{url:'https://sunland.dev/download.html',runScripts:'outside-only'});
+async function checkPage(check, manifest = currentRelease) {
+  const dom = new JSDOM(page, { url: 'https://sunland.dev/download', runScripts: 'outside-only' });
   try {
-    dom.window.fetch=async(url,options)=>{
-      assert.equal(url,'update.json');assert.equal(options.cache,'no-store');
-      return {ok:true,json:async()=>updateManifest};
+    const { window } = dom;
+    window.localStorage.setItem('lang', 'en');
+    window.matchMedia = () => ({ matches: false, addEventListener() {} });
+    window.fetch = async (url, options) => {
+      if (url.startsWith('https://api.github.com/')) return { ok: false };
+      assert.equal(url, 'update.json');
+      assert.equal(options.cache, 'no-store');
+      return { ok: Boolean(manifest), json: async () => manifest };
     };
-    const script=downloadHtml.slice(downloadHtml.indexOf('  (async function() {',downloadHtml.indexOf('RELEASE MANIFEST')),
-      downloadHtml.indexOf('  /* ═',downloadHtml.indexOf('RELEASE MANIFEST')+30));
-    await dom.window.eval(script);
-    const android=dom.window.document.querySelector('[data-download-button="android"]');
-    const ios=dom.window.document.querySelector('[data-download-button="ios"]');
-    assert.equal(android.href,updateManifest.url);
-    assert.equal(android.textContent,'APK · v2.0.3+53');
-    assert.equal(android.hasAttribute('aria-disabled'),false);
-    assert.equal(ios.href,updateManifest.ipaUrl);
-    assert.equal(ios.textContent,'IPA · v2.0.3+53');
-  } finally {dom.window.close();}
-});
-
-test('download page loads release copy, version, and links from the update manifest', () => {
-  assert.match(downloadHtml, /fetch\('update\.json', \{ cache: 'no-store' \}\)/u);
-  assert.match(downloadHtml, /data-release-description/u);
-  assert.equal((downloadHtml.match(/class="download-detail" data-release-version/g) || []).length, 2);
-  assert.equal((downloadHtml.match(/data-download-button="(?:android|ios)"/g) || []).length, 2);
-  assert.doesNotMatch(downloadHtml, /href="https:\/\/api\.sunland\.dev\/v1\/download\/(?:apk|ipa)/u);
-  assert.doesNotMatch(downloadHtml, /APK · v\d+\.\d+\.\d+\+\d+/u);
-});
-
-test('platform download buttons use the supplied local transparent artwork', () => {
-  for (const asset of ['p/logo-android-new.png', 'p/apple-11.png']) {
-    assert.match(downloadHtml, new RegExp(`src="${asset.replace('/', '\\/')}"`, 'u'));
-    assert.ok(fs.statSync(path.join(projectRoot, asset)).size > 0, `${asset} must exist`);
+    for (const file of ['site-i18n-extra', 'download-copy', 'site-i18n', 'download']) {
+      window.eval(read(`p/js/${file}.js`).toString());
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    await check(window.document, window.SiteI18n);
+  } finally {
+    dom.window.close();
   }
+}
+
+test('formal manifest contains verified versioned APK and unsigned IPA packages', () => {
+  assert.match(currentRelease.version, /^\d+(?:\.\d+)+$/);
+  assert.ok(Number.isSafeInteger(currentRelease.build));
+  assert.equal(currentRelease.url, currentRelease.apk_url);
+  for (const [value, extension] of [[currentRelease.url, 'apk'], [currentRelease.ipaUrl, 'ipa']]) {
+    const url = new URL(value);
+    assert.equal(url.protocol, 'https:');
+    assert.equal(url.pathname, `/v1/download/${extension}`);
+    assert.match(url.searchParams.get('v'), /^\d+(?:\.\d+)+\+\d+$/);
+    assert.match(currentRelease[`${extension}_sha256`], /^[a-f0-9]{64}$/);
+    assert.ok(currentRelease[`${extension}_size`] > 0);
+  }
+  assert.equal(currentRelease.ipa_unsigned, true);
 });
 
-test('platform download buttons expose a visible action, release detail, and download cue', () => {
-  assert.equal((downloadHtml.match(/class="download-label" data-i18n="dl(?:Android|Ios)Btn"/gu) || []).length, 2);
-  assert.equal((downloadHtml.match(/class="download-detail" data-release-version>/gu) || []).length, 2);
-  assert.equal((downloadHtml.match(/class="download-arrow" aria-hidden="true"/gu) || []).length, 2);
-  assert.doesNotMatch(downloadHtml, /class="sr-only" data-i18n="dl(?:Android|Ios)Btn"/u);
+test('downloads show independent versions, sizes, and localized release notes', async () => {
+  const manifest = { ...currentRelease, ipaUrl: 'https://api.sunland.dev/v1/download/ipa?v=1.5.2%2B42' };
+  await checkPage((document, i18n) => {
+    for (const [platform, url, label] of [['android', manifest.url, 'APK'], ['ios', manifest.ipaUrl, 'IPA']]) {
+      const button = document.querySelector(`[data-download-button="${platform}"]`);
+      assert.equal(button.href, url);
+      assert.equal(button.hasAttribute('aria-disabled'), false);
+      const card = button.closest('[data-platform]');
+      assert.equal(card.querySelector('[data-release-version]').textContent, `${label} · v${new URL(url).searchParams.get('v')}`);
+      assert.match(card.querySelector('[data-release-size]').textContent, /MB/);
+    }
+    const notes = document.querySelector('[data-release-description]');
+    assert.equal(notes.lang, 'en');
+    assert.ok(notes.querySelector('li').textContent);
+    i18n.setLanguage('ja');
+    assert.equal(notes.lang, 'ja');
+    assert.equal(document.querySelector('#language-select').value, 'ja');
+    assert.match(notes.querySelector('li').textContent, /\p{Script=Hiragana}/u);
+  }, manifest);
 });
 
-test('iOS download option links to the browser-playable IPA installation guide', () => {
-  assert.match(
-    downloadHtml,
-    /<a href="p\/video\/ipa-install-guide\.mp4"[\s\S]*?class="install-guide-link"[\s\S]*?target="_blank"[\s\S]*?rel="noopener"/u,
-  );
-  assert.match(downloadHtml, /data-i18n="dlIosGuide">观看 IPA 安装教程</u);
-  assert.ok(fs.statSync(ipaGuidePath).size > 0, 'IPA guide video must exist');
-  assert.equal(fs.readFileSync(ipaGuidePath).subarray(4, 8).toString('ascii'), 'ftyp');
+test('failure is isolated from healthy platform links and the Web entry', async () => {
+  await checkPage(document => {
+    assert.ok(document.querySelector('[data-download-button="android"]').hasAttribute('href'));
+    assert.equal(document.querySelector('[data-download-button="ios"]').hasAttribute('href'), false);
+    assert.equal(document.querySelector('.release-status').hidden, false);
+    assert.equal(document.querySelector('[data-platform="web"] a').getAttribute('href'), 'ai.html');
+  }, { ...currentRelease, ipaUrl: 'javascript:void(0)' });
+  await checkPage(document => {
+    assert.equal(document.querySelector('[data-download-button][href]'), null);
+    assert.equal(document.querySelector('.release-status').hidden, false);
+  }, null);
 });
 
-test('dark mode keeps black platform artwork on a light high-contrast surface', () => {
-  assert.match(downloadHtml, /\.btn-dl\s*\{[^}]*background:\s*#f7fbff;/su);
-  assert.match(downloadHtml, /\.btn-dl\s*\{[^}]*color:\s*#0b1220;/su);
-  assert.match(downloadHtml, /\.btn-dl:focus-visible\s*\{/u);
+test('iOS keeps signing guidance and its separate playable installation video', async () => {
+  await checkPage((document, i18n) => {
+    const ios = document.querySelector('[data-platform="ios"]');
+    assert.match(ios.textContent, /unsigned IPA/i);
+    assert.match(ios.textContent, /back up|backup/i);
+    i18n.setLanguage('ja');
+    assert.match(ios.textContent, /未署名 IPA/);
+    const guide = ios.querySelector('.install-guide-link');
+    assert.equal(guide.getAttribute('href'), 'p/video/ipa-install-guide.mp4');
+    assert.equal(guide.rel, 'noopener');
+    assert.equal(read('p/video/ipa-install-guide.mp4').subarray(4, 8).toString('ascii'), 'ftyp');
+  });
 });
 
-
-test('unsigned iOS download copy warns about signing and data preservation in each language', () => {
-  assert.match(downloadHtml, /未签名 IPA/);
-  assert.match(downloadHtml, /备份前不要卸载旧版/);
-  assert.match(downloadHtml, /unsigned IPA/);
-  assert.match(downloadHtml, /back up before removing the old app/);
-  assert.match(downloadHtml, /未署名 IPA/);
-  assert.match(downloadHtml, /バックアップ前に旧版を削除しない/);
-});
-
-
-test('platform labels remain independent when the iOS release differs from Android', async () => {
-  const dom = new JSDOM(`<a data-download-button="android"><span data-release-version></span></a>
-    <a data-download-button="ios"><span data-release-version></span></a>
-    <p data-release-description hidden></p>`, {url:'https://sunland.dev/download.html',runScripts:'outside-only'});
-  try {
-    const manifest = {...updateManifest, ipaUrl:'https://api.sunland.dev/v1/download/ipa?v=1.5.2%2B42'};
-    dom.window.fetch = async () => ({ok:true,json:async()=>manifest});
-    const start = downloadHtml.indexOf('  (async function() {', downloadHtml.indexOf('RELEASE MANIFEST'));
-    const end = downloadHtml.indexOf('  /* ═', downloadHtml.indexOf('RELEASE MANIFEST')+30);
-    await dom.window.eval(downloadHtml.slice(start,end));
-    assert.equal(dom.window.document.querySelector('[data-download-button="android"]').textContent,'APK · v2.0.3+53');
-    assert.equal(dom.window.document.querySelector('[data-download-button="ios"]').textContent,'IPA · v1.5.2+42');
-  } finally {dom.window.close();}
+test('the official video is only loaded after interaction', async () => {
+  await checkPage(document => {
+    const video = document.querySelector('#brand-film');
+    assert.equal(video.preload, 'none');
+    assert.equal(video.getAttribute('src'), null);
+    assert.equal(video.querySelector('source'), null);
+    assert.ok(video.hasAttribute('playsinline'));
+  });
 });
