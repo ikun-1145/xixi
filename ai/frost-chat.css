@@ -271,6 +271,7 @@ html:is(.night, .dark) body.frost-chat #app {
   background: var(--frost-shade);
   visibility: hidden;
   opacity: 0;
+  pointer-events: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   transition: opacity var(--frost-motion) var(--frost-ease), visibility 0s linear var(--frost-motion);
@@ -278,6 +279,7 @@ html:is(.night, .dark) body.frost-chat #app {
 .frost-chat #app[data-sidebar-layout="drawer"] > #sidebarOverlay.active {
   visibility: visible;
   opacity: 1;
+  pointer-events: auto;
   transition-delay: 0s;
 }
 .frost-chat .rail-brand {
@@ -315,7 +317,7 @@ html:is(.night, .dark) body.frost-chat #app {
   width: 100%;
   height: var(--frost-control);
   box-sizing: border-box;
-  margin-bottom: 8px;
+  margin: 0 0 6px;
   padding: 0 11px;
   border: 1px solid var(--frost-line);
   border-radius: var(--frost-radius);
@@ -323,30 +325,120 @@ html:is(.night, .dark) body.frost-chat #app {
   color: var(--frost-text);
 }
 .frost-chat #chatSearch::placeholder { color: var(--frost-muted); }
-.frost-chat #chatList .chat-list-item {
-  min-height: 39px;
-  padding: 3px 6px 3px 10px;
-  box-sizing: border-box;
-  margin-block: 2px;
-  border: 1px solid transparent;
-  color: var(--frost-body);
+.frost-chat #historyEmpty {
+  padding: 10px 12px;
+  color: var(--frost-muted);
+  font-size: var(--frost-small);
+  text-align: center;
 }
-.frost-chat #chatList .chat-list-item[aria-current] {
-  color: var(--frost-brand);
-  border-color: var(--frost-line);
+.frost-chat #chatList .chat-list-item {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  color: var(--frost-body);
+  font-size: .875rem;
+  font-weight: 500;
+  transition: background-color var(--frost-fast), color var(--frost-fast);
+}
+.frost-chat #chatList .chat-list-item:has([aria-current]) {
+  color: var(--frost-text);
   background: var(--frost-tint);
+  background: color-mix(in srgb, var(--frost-brand) 13%, transparent);
   font-weight: 650;
 }
-.frost-chat #chatList .chat-list-item:hover { background: var(--frost-hover); }
-.frost-chat #chatList .chat-list-item,
 .frost-chat #sidebar .sidebar-feature-link {
   transition: background-color var(--frost-fast), border-color var(--frost-state), color var(--frost-fast),
     transform var(--frost-fast) var(--frost-spring);
 }
-.frost-chat #chatList .chat-list-item:active,
 .frost-chat #sidebar .sidebar-feature-link:active { transform: scale(.985); }
-.frost-chat #chatList .delete-chat { color: var(--frost-error); box-shadow: none; }
-.frost-chat #chatList > div:not(.chat-list-item) { color: var(--frost-muted) !important; }
+.frost-chat #chatList .chat-list-item:not(:has([aria-current])):active { background: var(--frost-tint); }
+.frost-chat :is(#chatList, #historyActions) button {
+  background: transparent;
+  box-shadow: none;
+  z-index: auto;
+  transform: none;
+  transition: background-color var(--frost-fast), color var(--frost-fast), opacity var(--frost-fast);
+}
+.frost-chat #chatList .chat-list-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: 9px 0 0 9px;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.frost-chat #chatList button:focus-visible,
+.frost-chat #historyActions button:focus-visible { outline-offset: -2px; }
+.frost-chat #chatList mark {
+  color: inherit;
+  background: var(--frost-tint);
+  background: color-mix(in srgb, var(--frost-brand) 25%, transparent);
+}
+.frost-chat #chatList .chat-list-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.frost-chat #chatList .chat-list-actions {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--frost-muted);
+  font-size: 20px;
+  line-height: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .frost-chat #chatList .chat-list-item:not(:has([aria-current])):hover { background: var(--frost-hover); }
+  .frost-chat #chatList .chat-list-actions { opacity: 0; }
+  .frost-chat #chatList .chat-list-item:is(:hover, :focus-within) .chat-list-actions { opacity: 1; }
+}
+@media (any-pointer: coarse) {
+  .frost-chat #chatList .chat-list-actions { opacity: 1; }
+}
+.frost-chat #historyActions {
+  display: none;
+  position: fixed;
+  inset: 0 auto auto 0;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--frost-line);
+  border-radius: var(--frost-radius);
+  background: var(--frost-raised);
+  color: var(--frost-text);
+  box-shadow: var(--frost-shadow);
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 16px);
+}
+.frost-chat #historyActions[open] {
+  display: grid;
+  gap: 2px;
+  animation: frost-history-fade var(--frost-fast) var(--frost-ease);
+}
+.frost-chat #historyActions::backdrop { background: transparent; }
+.frost-chat #historyActions button {
+  min-width: 132px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  color: inherit;
+  text-align: start;
+}
+@media (hover: hover) and (pointer: fine) {
+  .frost-chat #historyActions button:hover { background: var(--frost-hover); }
+}
+.frost-chat #historyActions button[value="delete"] { color: var(--frost-error); }
 
 .frost-chat #app > #chat {
   grid-row: 2;
@@ -694,6 +786,7 @@ html:is(.night, .dark) body.frost-chat #app {
 .frost-chat .user.history-enter { --frost-history-x: 6px; }
 .frost-chat .ai.history-enter { --frost-history-x: -6px; }
 .frost-chat .welcome-enter { animation: frost-history-in var(--frost-motion) var(--frost-ease); }
+@keyframes frost-history-fade { from { opacity: .62; } }
 .frost-chat .chat-departing { position: fixed; z-index: 2; overflow: hidden; pointer-events: none; }
 .frost-chat .chat-departing * { animation: none !important; }
 @keyframes frost-history-in { from { opacity: 0; transform: translate(var(--frost-history-x, 0px), 7px); } }
@@ -988,7 +1081,6 @@ body.frost-chat .furry-event-skeleton {
   }
   .frost-chat #modelSelector::before { display: none; }
   .frost-chat #modelSelector::after { display: inline-block; vertical-align: 2px; }
-  .frost-chat #chatList .delete-chat { width: 44px; height: 44px; }
   .frost-chat .furry-event-results { padding: 10px; border-radius: 16px; }
 }
 @media (max-height: 540px) {
@@ -1010,6 +1102,8 @@ body.frost-chat .furry-event-skeleton {
   .frost-chat #app .top-wordmark { font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .frost-chat #chatList :is(.chat-list-item, button) { transition: none; }
+  .frost-chat #historyActions[open] { animation: none; }
   .frost-chat .furry-event-enter .furry-event-results { animation: none; }
   .frost-chat #app::before { transition: none; }
   .frost-chat :is(.welcome-intro, .welcome-emblem, .welcome-shortcuts, .welcome-enter) { animation: none; }

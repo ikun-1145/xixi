@@ -1294,7 +1294,6 @@ function renderHighlightedTitle(target, title, keyword) {
     target.appendChild(document.createTextNode(title.slice(lastIndex, match.index)));
 
     const mark = document.createElement("mark");
-    mark.style.cssText = "background:rgba(34,211,238,0.3);border-radius:4px;padding:0 2px;";
     mark.textContent = match[0];
     target.appendChild(mark);
     lastIndex = match.index + match[0].length;
@@ -1303,15 +1302,58 @@ function renderHighlightedTitle(target, title, keyword) {
   target.appendChild(document.createTextNode(title.slice(lastIndex)));
 }
 
-// ===== 聊天列表渲染与搜索 =====
+function selectHistoryChat(id) {
+  if (id === currentId && failedHistoryChatId !== id) {
+    closeSidebarDrawer();
+    return;
+  }
+  const previousDeepMode = deepMode;
+  deepMode = false;
+  if (!loadChat(id, { animate: "history", preserveSidebar: true })) {
+    deepMode = previousDeepMode;
+    showToast(uiText("无法加载对话，请重试"));
+    return;
+  }
+  updateDeepButton();
+  closeSidebarDrawer();
+}
+
+function createHistoryRow(key) {
+  const row = document.createElement("div");
+  row.className = "chat-list-item";
+  row.dataset.conversationId = key;
+
+  const title = document.createElement("button");
+  title.type = "button";
+  title.className = "chat-list-title";
+  const label = document.createElement("span");
+  label.className = "chat-list-label";
+  title.append(label);
+  title.onclick = () => {
+    const conversation = findHistoryChat(key);
+    if (conversation) selectHistoryChat(conversation.id);
+    else showToast(uiText("无法加载对话，请重试"));
+  };
+
+  const actions = document.createElement("button");
+  actions.type = "button";
+  actions.className = "chat-list-actions";
+  actions.textContent = "⋯";
+  actions.setAttribute("aria-haspopup", "dialog");
+  actions.setAttribute("aria-controls", "historyActions");
+  actions.onclick = () => openHistoryActions(key, actions);
+  row.append(title, actions);
+  return row;
+}
+
+function findHistoryChat(key) {
+  return conversations.find(record => conversationIdKey(record.id) === key && !isConversationDeleted(record));
+}
+
 function renderChatList() {
   const list = document.getElementById("chatList");
-  if (!list) return;
-
+  if (!list || deferSidebarUpdate(renderChatList)) return;
   const focused = document.activeElement;
-  const focusedRow = list.contains(focused) ? focused.closest(".chat-list-item")?.dataset.conversationId : null;
-  list.innerHTML = "";
-
   const safeList = Array.isArray(conversations)
     ? conversations.filter(conversation => !isConversationDeleted(conversation))
     : [];
@@ -1323,99 +1365,92 @@ function renderChatList() {
     return text.toLowerCase().includes(keyword);
   });
 
-  if (!filtered.length) {
-    const empty = document.createElement("div");
-    const emptyLabel = document.createElement("div");
-    emptyLabel.style.opacity = "0.7";
-    emptyLabel.style.display = "inline-flex";
-    emptyLabel.style.alignItems = "center";
-    emptyLabel.style.gap = "5px";
-    emptyLabel.append(createUiIcon("search"), document.createTextNode(uiText("没找到相关对话")));
-    empty.appendChild(emptyLabel);
-    empty.style.color = "#999";
-    empty.style.fontSize = "12px";
-    empty.style.textAlign = "center";
-    empty.style.padding = "10px 0";
-    list.appendChild(empty);
-    if (focusedRow) closeHistoryDrawer.focus({ preventScroll: true });
+  const existing = new Map([...list.children].map(row => [row.dataset.conversationId, row]));
+  const selected = conversationIdKey(currentId);
+  let nextRow = list.firstElementChild;
+  for (const conversation of filtered) {
+    const key = conversationIdKey(conversation.id);
+    const row = existing.get(key) || createHistoryRow(key);
+    existing.delete(key);
+    const title = String(conversation.title || "新对话");
+    const visibleTitle = title === "新对话" ? uiText(title) : title;
+    const [button, actions] = row.children;
+    if (button.title !== visibleTitle || row.dataset.keyword !== keyword) {
+      button.title = visibleTitle;
+      row.dataset.keyword = keyword;
+      const label = button.firstElementChild;
+      if (keyword) renderHighlightedTitle(label, visibleTitle, keyword);
+      else label.textContent = visibleTitle;
+    }
+    actions.setAttribute("aria-label", `${uiText("更多操作")} · ${visibleTitle}`);
+    if (key === selected) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+
+    if (row !== nextRow) list.insertBefore(row, nextRow);
+    nextRow = row.nextElementSibling;
+  }
+  for (const row of existing.values()) row.remove();
+  const empty = document.getElementById("historyEmpty");
+  empty.hidden = filtered.length > 0;
+  if (!empty.hidden) empty.textContent = uiText("没找到相关对话");
+  if (historyActions.open && !historyActionTrigger?.isConnected) historyActions.close();
+  if (focused?.closest(".chat-list-item") && document.activeElement !== focused && sidebarEl.classList.contains("open")) {
+    (focused.isConnected ? focused : document.getElementById("chatSearch")).focus({ preventScroll: true });
+  }
+}
+
+function openHistoryActions(key, trigger) {
+  const conversation = findHistoryChat(key);
+  if (!conversation) {
+    showToast(uiText("无法加载对话，请重试"));
     return;
   }
+  historyActionTrigger = trigger;
+  const [rename, restore, remove] = historyActions.querySelectorAll("button");
+  rename.textContent = uiText("重命名对话");
+  restore.textContent = uiText("恢复对话分支");
+  remove.textContent = uiText("删除对话");
+  restore.hidden = !Array.isArray(conversation.history_branches) || !conversation.history_branches.length;
+  restore.disabled = restoringHistoryChats.has(key);
+  historyActions.setAttribute("aria-label", uiText("更多操作"));
+  historyActions.showModal();
+  const anchor = trigger.getBoundingClientRect();
+  const menu = historyActions.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const bottom = (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight) - 8;
+  const right = (viewport?.offsetLeft || 0) + (viewport?.width || window.innerWidth) - 8;
+  const top = anchor.bottom + menu.height + 4 <= bottom ? anchor.bottom + 4 : anchor.top - menu.height - 4;
+  historyActions.style.top = `${Math.max((viewport?.offsetTop || 0) + 8, Math.min(top, bottom - menu.height))}px`;
+  historyActions.style.left = `${Math.max((viewport?.offsetLeft || 0) + 8, Math.min(anchor.right, right) - menu.width)}px`;
+}
 
-  let restoredFocus;
-  filtered.forEach(c => {
-    const div = document.createElement("div");
-    div.className = "chat-list-item";
-    div.dataset.conversationId = conversationIdKey(c.id);
-    if (conversationIdKey(c.id) === conversationIdKey(currentId)) {
-      div.setAttribute("aria-current", "true");
-    }
-
-    const title = c.title || "新对话";
-    const visibleTitle = title === "新对话" ? uiText(title) : title;
-    const titleEl = document.createElement("button");
-    titleEl.type = "button";
-    titleEl.className = "chat-list-title";
-
-    if (chatSearchKeyword) {
-      renderHighlightedTitle(titleEl, visibleTitle, chatSearchKeyword);
-    } else {
-      titleEl.innerText = visibleTitle;
-    }
-    div.appendChild(titleEl);
-
-    const branchCount = Array.isArray(c.history_branches) ? c.history_branches.length : 0;
-    if (branchCount) {
-      const restore = document.createElement("button");
-      restore.type = "button";
-      restore.className = "regen-btn";
-      Object.assign(restore.style, { minWidth: "32px", minHeight: "32px", fontSize: "15px" });
-      restore.appendChild(createUiIcon("file-text"));
-      restore.title = uiText("恢复对话分支");
-      restore.setAttribute("aria-label", restore.title);
-      restore.onclick = async event => {
-        event.stopPropagation();
-        const choice = branchCount > 1 ? window.prompt(uiText("输入要恢复的分支编号") + ` (1–${branchCount})`, "1") : "1";
-        if (!choice || !/^\d+$/.test(choice) || Number(choice) < 1 || Number(choice) > branchCount) return;
-        restore.disabled = true;
-        try { await restoreBranchForCurrentUser(c, Number(choice) - 1); }
-        finally { restore.disabled = false; }
-      };
-      div.appendChild(restore);
-    }
-
-    const deleteBtn = document.createElement("button");
-    deleteBtn.type = "button";
-    deleteBtn.className = "delete-chat";
-    deleteBtn.innerText = "×";
-    deleteBtn.setAttribute("aria-label", uiText(`删除对话：${visibleTitle}`));
-    deleteBtn.title = uiText("删除对话");
-    deleteBtn.disabled = isConversationDeleting(c);
-    deleteBtn.onclick = async (e) => {
-      e.stopPropagation();
-      await deleteConversationForCurrentUser(c);
-    };
-    div.appendChild(deleteBtn);
-
-    div.onclick = (e) => {
-      e.stopPropagation();
-
-      if (typeof loadChat === "function") {
-        if (conversationIdKey(currentId) !== conversationIdKey(c.id)) {
-          deepMode = false;
-          updateDeepButton();
-          loadChat(c.id, { animate: true });
+async function runHistoryAction(action) {
+  const key = historyActionTrigger?.closest(".chat-list-item")?.dataset.conversationId;
+  const conversation = findHistoryChat(key);
+  historyActions.close();
+  if (!conversation) {
+    showToast(uiText("无法加载对话，请重试"));
+    return;
+  }
+  if (action === "delete") {
+    await deleteConversationForCurrentUser(conversation);
+  } else if (action === "restore") {
+    if (restoringHistoryChats.has(key)) return;
+    const count = conversation.history_branches?.length || 0;
+    const choice = count > 1 ? window.prompt(uiText("输入要恢复的分支编号") + ` (1–${count})`, "1") : "1";
+    if (choice && /^\d+$/.test(choice) && Number(choice) >= 1 && Number(choice) <= count) {
+      restoringHistoryChats.add(key);
+      try { await restoreBranchForCurrentUser(conversation, Number(choice) - 1); }
+      finally {
+        restoringHistoryChats.delete(key);
+        if (historyActions.open && historyActionTrigger?.closest(".chat-list-item")?.dataset.conversationId === key) {
+          historyActions.querySelector('[value="restore"]').disabled = false;
         }
       }
-
-      closeSidebarDrawer();
-    };
-
-    list.appendChild(div);
-    if (focusedRow === div.dataset.conversationId) {
-      restoredFocus = [...div.querySelectorAll("button:enabled")].find(button => button.className === focused.className) || titleEl;
     }
-  });
-  if (focusedRow) (restoredFocus || closeHistoryDrawer).focus({ preventScroll: true });
+  } else if (action === "rename") {
+    await renameHistoryChat(conversation);
+  }
 }
 let currentId = null;
 
@@ -1817,6 +1852,9 @@ const sidebarEl = document.getElementById("sidebar");
 const menuToggle = document.getElementById("menuToggle");
 const overlayEl = document.getElementById("sidebarOverlay");
 const closeHistoryDrawer = document.getElementById("closeHistoryDrawer");
+const historyActions = document.getElementById("historyActions");
+const restoringHistoryChats = new Set();
+let historyActionTrigger;
 const sidebarBackground = sidebarApp.querySelectorAll(":scope > .header, :scope > #chat, :scope > .input-area, :scope > #modelMenu, :scope > #welcomeTools");
 const sidebarPreferenceKey = "sunland_ai_sidebar_collapsed";
 
@@ -1826,6 +1864,7 @@ function setSidebarOpen(open) {
   const returnFocus = (!open && (wasModal || sidebarEl.contains(document.activeElement))) ||
     (!modal && document.activeElement === closeHistoryDrawer);
   sidebarEl.inert = !open;
+  if (!open && historyActions.open) historyActions.close();
   sidebarEl.classList.toggle("open", open);
   overlayEl.classList.toggle("active", modal);
   menuToggle.setAttribute("aria-expanded", String(open));
@@ -1864,8 +1903,21 @@ menuToggle.addEventListener("click", () => {
 });
 overlayEl.addEventListener("click", closeSidebarDrawer);
 closeHistoryDrawer.addEventListener("click", closeSidebarDrawer);
+historyActions.addEventListener("click", event => {
+  const action = event.target.closest("button")?.value;
+  if (action) void runHistoryAction(action);
+  else if (event.target === historyActions) historyActions.close();
+});
+historyActions.addEventListener("close", () => {
+  if (historyActions.open) return;
+  if (sidebarEl.classList.contains("open")) {
+    const focus = historyActionTrigger?.isConnected ? historyActionTrigger : document.getElementById("chatSearch");
+    focus.focus({ preventScroll: true });
+  }
+  historyActionTrigger = undefined;
+});
 document.addEventListener("keydown", event => {
-  if (sidebarEl.getAttribute("aria-modal") !== "true" || event.defaultPrevented) return;
+  if (historyActions.open || sidebarEl.getAttribute("aria-modal") !== "true" || event.defaultPrevented) return;
   if (event.key === "Escape") {
     event.preventDefault();
     closeSidebarDrawer();
@@ -1879,7 +1931,7 @@ document.addEventListener("keydown", event => {
     }
   }
 });
-installSidebarTouchScrollGuard(sidebarEl);
+const deferSidebarUpdate = installSidebarTouchScrollGuard(sidebarEl);
 updateSidebarLayout();
 document.body.classList.add("sidebar-ready");
 sidebarDrawerQuery.addEventListener("change", updateSidebarLayout);
@@ -2351,6 +2403,7 @@ let isStreaming = false;
 let isLoadingHistory = false;   // ⭐ 是否在加载历史记录
 let chatRenderVersion = 0;
 let currentChatRender = Promise.resolve();
+let failedHistoryChatId;
 const sendBtn = document.getElementById("sendBtn");
 sendBtn.type = "button"; // 防止被当成提交按钮
 sendBtn.innerText = "↑";
@@ -2851,6 +2904,45 @@ function belongsToCurrentConversationNamespace(conversation, userId) {
   return conversation.userId == null && conversation.provider === "deepseek";
 }
 
+async function renameHistoryChat(conversation) {
+  const owner = getCurrentUserId();
+  const generation = historySessionGeneration;
+  if (!belongsToCurrentConversationNamespace(conversation, owner)) return;
+  const previousTitle = conversation.title;
+  const title = window.prompt(uiText("重命名对话"), previousTitle || "")?.trim();
+  if (!title || title === previousTitle) return;
+  const isCurrent = () => getCurrentUserId() === owner && historySessionGeneration === generation;
+  try {
+    if (conversation.authority) {
+      const response = await conversationMutation("operation", {
+        operation_id: newHistoryOperationId(), conversation_id: String(conversation.id), action: "rename",
+        title, expected_title: previousTitle,
+      }, owner);
+      if (!isCurrent()) return;
+      if (!response?.ok) throw new Error("conversation-rename-unavailable");
+      scheduleHistorySync(owner);
+    } else {
+      const previousAutoTitle = conversation._autoTitle;
+      const previousAutoTitleRequest = conversation._autoTitleRequestId;
+      conversation.title = title;
+      conversation._autoTitle = true;
+      delete conversation._autoTitleRequestId;
+      try { saveConversations(conversation.id); }
+      catch (error) {
+        conversation.title = previousTitle;
+        conversation._autoTitle = previousAutoTitle;
+        conversation._autoTitleRequestId = previousAutoTitleRequest;
+        throw error;
+      }
+      renderChatList();
+    }
+  } catch (error) {
+    if (!isCurrent()) return;
+    logHistoryFailure("rename-conversation", error);
+    showToast(uiText("重命名失败，请重试"));
+  }
+}
+
 async function deleteConversationForCurrentUser(targetConversation) {
   const identity = getCurrentVerifiedIdentity();
   const userId = getVerifiedUserId(identity);
@@ -2868,7 +2960,7 @@ async function deleteConversationForCurrentUser(targetConversation) {
     return false;
   }
   if (deletingConversationIds.has(targetKey)) return false;
-  if (!confirm("确定删除这个对话吗？删除后无法恢复。")) return false;
+  if (!confirm(uiText("确定删除这个对话吗？删除后无法恢复。"))) return false;
   if (isTemporaryChat(target.id)) {
     const active = requestCoordinator.activeForConversation(target.id);
     if (active) stopRequest(active);
@@ -3093,7 +3185,6 @@ welcome.addEventListener("animationend", () => welcome.classList.remove("welcome
 input.addEventListener("focus", () => composerEntrance?.cancel());
 
 function loadChat(id, { preserveSidebar = false, animate = false, preserveScroll = false } = {}) {
-  if (!preserveSidebar) closeSidebarDrawer();
   const c = conversations.find(x => x.id === id);
   if (!c) return false;
   if (currentId !== id) requestCoordinator.activeForConversation(currentId)?.cancelLocation?.();
@@ -3105,10 +3196,11 @@ function loadChat(id, { preserveSidebar = false, animate = false, preserveScroll
 
   isLoadingHistory = true;
   const renderVersion = ++chatRenderVersion;
+  failedHistoryChatId = undefined;
 
   currentId = id;
   if (c.provider !== "sunland") {
-  currentModel = c.model || "";
+    currentModel = c.model || "";
   }
   history = JSON.parse(JSON.stringify(c.history));
   updateRequestUiState();
@@ -3118,21 +3210,13 @@ function loadChat(id, { preserveSidebar = false, animate = false, preserveScroll
     catch (error) { logHistoryFailure("local-selection", error); }
   }
 
-  setTimeout(() => {
-    if (renderVersion !== chatRenderVersion || currentId !== id) {
-      finishChatRender();
-      return;
-    }
+  function renderSelectedChat() {
     const latestConversation = conversations.find(item => item.id === id);
-    if (!latestConversation) {
-      isLoadingHistory = false;
-      finishChatRender();
-      return;
-    }
+    if (!latestConversation) throw new Error("conversation-unavailable");
     const renderHistory = cloneRequestHistory(latestConversation.history);
     history = cloneRequestHistory(renderHistory);
     const readingOffset = preserveScroll && !isNearBottom() ? chat.scrollTop : null;
-    if (animate) animateChatExit(chatInner.childElementCount ? chatInner.children : [welcome]);
+    if (animate === true) animateChatExit(chatInner.childElementCount ? chatInner.children : [welcome]);
     else clearChatMotion();
     welcome.classList.remove("welcome-enter");
     chatInner.innerHTML = "";
@@ -3207,7 +3291,9 @@ function loadChat(id, { preserveSidebar = false, animate = false, preserveScroll
     }
 
     chat.scrollTop = readingOffset ?? chat.scrollHeight;
-    if (animate && canAnimateChat()) {
+    if (animate === "history" && canAnimateChat() && chatInner.childElementCount) {
+      chatInner.animate([{ opacity: .62 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+    } else if (animate === true && canAnimateChat()) {
       if (!chatInner.childElementCount) animateEmptyChat();
       visibleChatItems(chatInner.children).forEach(({ element }, index) => {
         if (element.classList.contains('furry-event-message')) return;
@@ -3216,13 +3302,27 @@ function loadChat(id, { preserveSidebar = false, animate = false, preserveScroll
       });
     }
 
-    isLoadingHistory = false;
-    finishChatRender();
+  }
+
+  setTimeout(() => {
+    try {
+      if (renderVersion !== chatRenderVersion || currentId !== id) return;
+      renderSelectedChat();
+    } catch (error) {
+      failedHistoryChatId = id;
+      chatInner.replaceChildren();
+      logHistoryFailure("render-conversation", error);
+      showChatErrorNotice({ target: chatInner, message: uiText("无法加载对话，请重试") });
+    } finally {
+      if (renderVersion === chatRenderVersion) isLoadingHistory = false;
+      finishChatRender();
+    }
   }, 0);
 
   // ⭐ 重新渲染侧边栏（更新选中高亮）
   renderChatList();
   updateModelUI();
+  if (!preserveSidebar) closeSidebarDrawer();
   return true;
 }
 input.addEventListener("input", () => {

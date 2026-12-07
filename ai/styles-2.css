@@ -437,85 +437,11 @@ body.night .sidebar-feature-link:hover {
   border-color: rgba(62,237,231,0.35);
 }
 
-#chatList div {
-  padding: 8px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 13px;
-  color: inherit;
-}
-
-body.night #chatList div {
-  color: #cbd5e1;
-}
-
-body.night #chatList div:hover {
-  background: rgba(255,255,255,0.06);
-}
-
 body.night #newChatBtn {
   color: #002b36;
 }
 
-#chatList div:hover {
-  background: rgba(0,0,0,0.05);
-}
-
-#chatList .chat-list-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-#chatList .chat-list-title {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  padding: 2px;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#chatList .delete-chat {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: #ef4444;
-  cursor: pointer;
-  font-size: 18px;
-  line-height: 1;
-  opacity: 0;
-  transition: opacity .15s, background .15s;
-  flex-shrink: 0;
-}
-
-#chatList .delete-chat:focus-visible,
-#chatList .delete-chat:disabled {
-  opacity: 0.7;
-}
-
-#chatList .delete-chat:disabled {
-  cursor: wait;
-}
-
-#chatList .delete-chat:hover {
-  background: rgba(239,68,68,0.12);
-}
-
 @media (max-width: 768px) {
-  #chatList .delete-chat {
-    opacity: 0.65;
-  }
-
   #sidebar {
     /* 默认收起 */
 
@@ -671,13 +597,6 @@ mark {
 
 #uploadPreview::-webkit-scrollbar {
   display: none;
-}
-#chatList div:hover .delete-chat {
-  opacity: 0.7;
-}
-
-#chatList div:hover .delete-chat:hover {
-  opacity: 1;
 }
 .activation-success {
   position: relative;

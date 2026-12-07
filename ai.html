@@ -39,7 +39,7 @@
     "/ai/reasoning.js?v=20261201-authoritative-history": "/ai/reasoning.js?v=d7803391c005404e",
     "/ai/request-context.js": "/ai/request-context.js?v=e0f41c28c2aed1aa",
     "/ai/safe-markdown.js?v=20261203-markdown-2": "/ai/safe-markdown.js?v=bc1783cfcf7e3872",
-    "/ai/sidebar-touch.js?v=20260822-1": "/ai/sidebar-touch.js?v=dbb7873a630bac57",
+    "/ai/sidebar-touch.js?v=20260822-1": "/ai/sidebar-touch.js?v=cd2af13fe85ccf73",
     "/ai/sunland-legacy-migration.js": "/ai/sunland-legacy-migration.js?v=ca372eb5bbd6a3f6",
     "/ai/trace-context.js?v=20260927-2": "/ai/trace-context.js?v=7baf4d1849a6a204",
     "/ai/usage.js": "/ai/usage.js?v=b9d3739675b6b851",
@@ -52,7 +52,7 @@
 </script>
 <!-- ai-assets:end -->
 <script defer src="p/js/site-i18n-extra.js?v=804ef7efe9487873"></script>
-<script defer src="p/js/site-i18n.js?v=4a95bb2aa7106ece"></script>
+<script defer src="p/js/site-i18n.js?v=65c32528db4e0450"></script>
 
 <title>霜蓝 AI</title>
 <link rel="manifest" href="/manifest.json">
@@ -137,8 +137,8 @@
 <link rel="preload" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" as="style" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous" onload="this.onload=null;this.rel='stylesheet'">
 <script async id="ai-highlight" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" integrity="sha384-RH2xi4eIQ/gjtbs9fUXM68sLSi99C7ZWBRX1vDrVv6GQXRibxXLbwO2NGZB74MbU" crossorigin="anonymous"></script>
 
-<link rel="stylesheet" href="ai/styles-1.css?v=9e0f02bfef13eb52">
-<link rel="stylesheet" href="ai/styles-2.css?v=a2ddee61cd4608c8">
+<link rel="stylesheet" href="ai/styles-1.css?v=30a3ec1edc9ed77d">
+<link rel="stylesheet" href="ai/styles-2.css?v=6d69211811a160fc">
 
 <link rel="stylesheet" href="ai/model-menu.css?v=c2bd17480e2f8c02">
 
@@ -234,7 +234,7 @@ html.night .app-loading-spinner {
 }
 </style>
 <link rel="stylesheet" href="ai/frost-tokens.css?v=6b15dd5a45c1a123">
-<link rel="stylesheet" href="ai/frost-chat.css?v=d372ddda3bbd1732">
+<link rel="stylesheet" href="ai/frost-chat.css?v=8ccb372277023e37">
 <link rel="stylesheet" href="ai/announcement-reminders.css?v=7e2989c88573affd">
 <link rel="stylesheet" href="ai/achievements.css?v=00c5069f776d49e0">
 
@@ -291,9 +291,15 @@ child-src *;
 
   <input id="chatSearch" placeholder="搜索历史对话" aria-label="搜索历史对话">
 
+  <div id="historyEmpty" hidden></div>
   <div id="chatList"></div>
 </div>
 <div id="sidebarOverlay" aria-hidden="true"></div>
+<dialog id="historyActions">
+  <button type="button" value="rename"></button>
+  <button type="button" value="restore"></button>
+  <button type="button" value="delete"></button>
+</dialog>
 
 <div class="header">
 
@@ -775,7 +781,7 @@ child-src *;
 if (window.__SUNLAND_AI_AUTH_OK__) {
   const appScript = document.createElement("script");
   appScript.type = "module";
-  appScript.src = "ai/app.js?v=3bbae5ba2e50c54a";
+  appScript.src = "ai/app.js?v=6da83ba9cbb81489";
   appScript.addEventListener("error", () => {
     window.__SUNLAND_AI_BOOT_FAILED__?.();
   }, { once: true });

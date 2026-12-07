@@ -243,14 +243,6 @@ body.night textarea {
   color: #e5e7eb;
 }
 
-body.night #chatList div {
-  color: #cbd5e1;
-}
-
-body.night #chatList div:hover {
-  background: rgba(255,255,255,0.08);
-}
-
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
