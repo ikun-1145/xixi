@@ -24,15 +24,23 @@ function publicBudget(env) {
   if (env.PHONE_SMS_PUBLIC_BUDGET === undefined) return null;
   let budget;
   try { budget = JSON.parse(env.PHONE_SMS_PUBLIC_BUDGET); } catch { fail('SMS_CONFIG', 503); }
-  if (!budget || budgetFields.some(key => !positive(budget[key]))) fail('SMS_CONFIG', 503);
+  if (!budget || budgetFields.some(key => !positive(budget[key])) ||
+      (budget.openingMonth !== undefined || budget.openingMicros !== undefined) &&
+      (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(budget.openingMonth) || !nonnegative(budget.openingMicros)))
+    fail('SMS_CONFIG', 503);
   return budget;
 }
 
-function readSmsBudget(value) {
-  if (value === undefined) return { reserved: 0, reservedMicros: 0, accepted: 0, rejected: 0, unknown: 0 };
+function readSmsBudget(value, openingMicros = 0) {
+  if (value === undefined) return { openingMicros, reserved: 0, reservedMicros: 0, accepted: 0, rejected: 0, unknown: 0 };
   if (!value || !['reserved', 'reservedMicros', 'accepted', 'rejected', 'unknown'].every(key => nonnegative(value[key])) ||
+      (value.openingMicros !== undefined && !nonnegative(value.openingMicros)) ||
       value.accepted + value.rejected + value.unknown > value.reserved) fail('SERVICE_UNAVAILABLE', 503);
-  return value;
+  return { ...value, openingMicros: Math.max(openingMicros, value.openingMicros ?? 0) };
+}
+
+function budgetOpening(budget, key) {
+  return budget.openingMonth && key === `sms-budget:${budget.openingMonth}` ? budget.openingMicros : 0;
 }
 // The SMS code still expires after TTL; only the post-verification proof lasts longer.
 const PROOF_TTL = 600000;
@@ -250,6 +258,8 @@ export class PhoneAuthCoordinator {
       typeof input.phone === 'string' && input.phone.replace(/^\+86/, '') === canaryPhone ? 'aliyun' : preferredProvider;
     if (provider === 'relay') requireRelayTemplatePurpose(this.env, input?.purpose);
     const budget = publicBudget(this.env);
+    if (this.env.PHONE_RELEASE_MODE === 'public' && !budget && (preferredProvider === 'aliyun' || canaryPhone !== undefined))
+      fail('SMS_CONFIG', 503);
     let extraFingerprint;
     if (this.env.PHONE_LOGIN_EXTRA_CANARY_ENABLED === 'true') {
       const policy = settings(this.env), release = releasePolicy(this.env);
@@ -332,9 +342,9 @@ export class PhoneAuthCoordinator {
           (account.totalMicros > policy.totalBudgetMicros + Number(extra) * policy.unitCostMicros - policy.unitCostMicros ||
           account.dayMicros > policy.dailyBudgetMicros + Number(extra) * policy.unitCostMicros - policy.unitCostMicros)) fail('BUDGET_EXCEEDED', 429);
       if (budgetKey) {
-        const month = readSmsBudget(await tx.get(budgetKey));
+        const month = readSmsBudget(await tx.get(budgetKey), budgetOpening(budget, budgetKey));
         if (account.dayMicros > budget.dailyBudgetMicros - unitCost ||
-            month.reservedMicros > budget.monthlyBudgetMicros - unitCost) fail('BUDGET_EXCEEDED', 429);
+            month.reservedMicros > budget.monthlyBudgetMicros - month.openingMicros - unitCost) fail('BUDGET_EXCEEDED', 429);
         month.reserved++;
         month.reservedMicros += unitCost;
         await tx.put(budgetKey, month);
@@ -648,12 +658,14 @@ export class PhoneAuthCoordinator {
             const marker = await this.temporaryQuota(tx, account, target, now);
             temporaryUsed = marker.used; temporaryLimit = TEMPORARY_LIMIT;
           }
+          const budget = account.schema === 2 ? publicBudget(this.env) : null;
+          const key = budget ? monthKey(now) : null;
           return { success: true, state: 'ready', schema: account.schema, enabled: account.enabled, mode: policy.mode,
             test_reserved: account.testReserved, total_micros: account.totalMicros,
             day_count: account.dayCount, day_micros: account.dayMicros,
-            ...(account.schema === 2 && publicBudget(this.env) ? {
-              sms_month: monthKey(now).slice('sms-budget:'.length),
-              sms_month_reservations: readSmsBudget(await tx.get(monthKey(now))),
+            ...(key ? {
+              sms_month: key.slice('sms-budget:'.length),
+              sms_month_reservations: readSmsBudget(await tx.get(key), budgetOpening(budget, key)),
               delivery_count: null, billed_micros: null,
             } : {}),
             temporary_limit: temporaryLimit, temporary_used: temporaryUsed };

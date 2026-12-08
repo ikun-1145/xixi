@@ -65,6 +65,7 @@ test('real Worker fetch integrates identity, original JWT/email/database-token a
  PHONE_IDENTITY_ENCRYPTION_KEYS:JSON.stringify({v1:Buffer.alloc(32,7).toString('base64url')}),PHONE_IDENTITY_ENCRYPTION_KEY_ID:'v1',
  PHONE_AUTH_HMAC_KEY:'mock-hmac-secret-more-than-32-chars',PHONE_AUTH_HMAC_KEY_ID:'v1',PHONE_SMS_ENABLED:'true',PHONE_RELEASE_MODE:'public',PHONE_NEW_REGISTRATION_ENABLED:'true',TURNSTILE_SECRET:'mock-captcha',PHONE_TURNSTILE_HOSTNAME:'sunland.dev',
  PHONE_ALIYUN_ACCESS_KEY_ID:'mock-id',PHONE_ALIYUN_ACCESS_KEY_SECRET:'mock-secret',PHONE_SMS_SIGN_NAME:'mock-sign',PHONE_SMS_TEMPLATE_CODE:'mock-template',
+ PHONE_SMS_PUBLIC_BUDGET:JSON.stringify({aliyunUnitCostMicros:1,dailyBudgetMicros:100,monthlyBudgetMicros:300}),
  PHONE_LOGIN_EXTRA_CANARY_ENABLED:'false',PHONE_ONLY_REGISTRATION_ENABLED:'true',PHONE_UNIFIED_LOGIN_ENABLED:'true',
  PHONE_AUTH_POLICY:JSON.stringify({perPhoneDaily:20,perIpDaily:40,dailyLimit:100,unitCostMicros:1,dailyBudgetMicros:50,totalBudgetMicros:100,ipRequestsPerMinute:100,globalRequestsPerMinute:200})};
  const encoder=new TextEncoder();const lookupKey=await crypto.subtle.importKey('raw',encoder.encode(env.PHONE_IDENTITY_LOOKUP_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);

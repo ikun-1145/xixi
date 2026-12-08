@@ -66,6 +66,9 @@ function harness(overrides = {}) {
     PHONE_AUTH_HMAC_KEY_ID: 'test-v1', PHONE_AUTH_POLICY: JSON.stringify(POLICY),
     TURNSTILE_SECRET: 'mock-secret', PHONE_TURNSTILE_HOSTNAME: 'sunland.dev',
     PHONE_ALIYUN_ACCESS_KEY_ID: 'mock-id', PHONE_ALIYUN_ACCESS_KEY_SECRET: 'mock-secret',
+    PHONE_SMS_PUBLIC_BUDGET: JSON.stringify({
+      aliyunUnitCostMicros: POLICY.unitCostMicros, dailyBudgetMicros: 10000000, monthlyBudgetMicros: 30000000,
+    }),
     PHONE_SMS_SIGN_NAME: 'mock-sign', PHONE_SMS_TEMPLATE_CODE: 'mock-template', ...overrides };
   const mac = (domain, value) => createHmac('sha256', 'mock-only-hmac-key-at-least-32-characters').update(`${domain}\0${value}`).digest('hex');
   const ledger = storage.data.get(LEDGER_KEY);

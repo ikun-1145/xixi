@@ -17,6 +17,7 @@ const env = () => ({ PHONE_SMS_ENABLED: 'true', PHONE_SMS_PROVIDER: 'relay',
   PHONE_SMS_SIGN_NAME: 'synthetic', PHONE_SMS_TEMPLATE_CODE: 'synthetic',
   PHONE_AUTH_POLICY: JSON.stringify({ perPhoneDaily: 10, perIpDaily: 20, dailyLimit: 20,
     unitCostMicros: 7, dailyBudgetMicros: 140, totalBudgetMicros: 140, ipRequestsPerMinute: 100, globalRequestsPerMinute: 200 }) });
+const switchBudget = JSON.stringify({ aliyunUnitCostMicros: 7, dailyBudgetMicros: 700, monthlyBudgetMicros: 2100 });
 const input = { phone, code: '012345', purpose: 'login' };
 class Storage {
   data = new Map(); tail = Promise.resolve();
@@ -36,7 +37,7 @@ class Storage {
   }
 }
 async function fixture(overrides = {}) {
-  const h = { env: { ...env(), ...overrides }, storage: new Storage(), now: START, calls: [], messages: [] };
+  const h = { env: { ...env(), ...overrides }, storage: new Storage(), now: START, calls: [], messages: [], aliyunQueries: [] };
   const publicV2 = h.env.PHONE_RELEASE_MODE === 'public';
   const publicEnv = { ...h.env };
   if (publicV2) {
@@ -56,6 +57,7 @@ async function fixture(overrides = {}) {
       return h.reply ? h.reply(options) : Response.json({ ok: 1, msg: '验证码已发送', request_id: 'synthetic' });
     }
     assert.equal(new URL(url).hostname, 'dypnsapi.aliyuncs.com');
+    h.aliyunQueries.push(new URL(url).searchParams);
     return Response.json({ Success: true, Code: 'OK', Model: { VerifyResult: 'PASS' } });
   };
   h.rebuild = () => { h.coordinator = new PhoneAuthCoordinator({ storage: h.storage }, h.env, { now: () => h.now, fetchImpl }); };
@@ -133,7 +135,7 @@ test('one Turnstile token cannot reserve twice across numbers, purposes or resta
   h.rebuild();
   await assert.rejects(h.send('13900000000', 'login', context, undefined, token), {code:'CAPTCHA_FAILED'});
   await assert.rejects(h.send('13900000000', 'reauth', auth, undefined, token), {code:'IDENTITY_DISABLED'});
-  h.env.PHONE_SMS_PROVIDER = 'aliyun'; h.rebuild();
+  h.env.PHONE_SMS_PROVIDER = 'aliyun'; h.env.PHONE_SMS_PUBLIC_BUDGET = switchBudget; h.rebuild();
   await assert.rejects(h.send('13900000000', 'login', context, undefined, token), {code:'CAPTCHA_FAILED'});
   assert.equal(h.calls.filter(name => name === 'challenges.cloudflare.com').length, 1);
   assert.equal(h.messages.length, 1);
@@ -672,12 +674,15 @@ test('MAC cannot be transplanted between challenge, phone or purpose', async () 
 
 test('switch and rollback use saved provider, including historical aliyun records', async () => {
   const h = await fixture(); const relay = await h.send(); const code = h.messages[0].code;
-  h.env.PHONE_SMS_PROVIDER = 'aliyun'; delete h.env.SUNLAND_SMS_RELAY_KEY; delete h.env.SMS_RELAY_URL; h.rebuild();
+  h.env.PHONE_SMS_PROVIDER = 'aliyun'; h.env.PHONE_SMS_PUBLIC_BUDGET = switchBudget; delete h.env.SUNLAND_SMS_RELAY_KEY; delete h.env.SMS_RELAY_URL; h.rebuild();
   await h.check(relay, code); assert.equal(h.calls.includes('dypnsapi.aliyuncs.com'), false);
   h.now += 600000; const ali = await h.send(); assert.equal(h.row(ali.challenge_id).provider, 'aliyun');
+  assert.equal(h.aliyunQueries[0].has('SchemeName'), false);
   delete h.row(ali.challenge_id).provider; // Existing records before this change.
+  delete h.row(ali.challenge_id).scheme;
   h.env.PHONE_SMS_PROVIDER = 'relay'; h.rebuild(); // Missing relay config must not reroute an old check.
   await h.check(ali, '123456'); assert.equal(h.calls.filter(x => x === 'dypnsapi.aliyuncs.com').length, 2);
+  assert.equal(h.aliyunQueries[1].get('SchemeName'), 'sl-login-v1');
   await assert.rejects(h.send('13900000000'), { code: 'SMS_CONFIG' });
 });
 
@@ -687,7 +692,7 @@ test('relay failures retain budget and quarantine across restart/day/provider ch
     const h = await fixture(); h.reply = reply;
     await assert.rejects(h.send()); assert.equal(h.storage.data.get(LEDGER_KEY).totalMicros, 7);
     const challenge = [...h.storage.data.values()].find(v => v.provider === 'relay'); assert.equal(challenge.status, 'failed');
-    h.now += 86400000; h.env.PHONE_SMS_PROVIDER = 'aliyun'; h.rebuild();
+    h.now += 86400000; h.env.PHONE_SMS_PROVIDER = 'aliyun'; h.env.PHONE_SMS_PUBLIC_BUDGET = switchBudget; h.rebuild();
     await assert.rejects(h.send(), { code: 'SERVICE_UNAVAILABLE' });
     assert.equal(h.calls.includes('dypnsapi.aliyuncs.com'), false);
     assert.equal(h.storage.data.get(LEDGER_KEY).totalMicros, 7);
@@ -746,7 +751,7 @@ test('public monthly budget is atomic, survives restart and resets at UTC+8 mont
   assert.equal(results.filter(result => result.status === 'fulfilled').length, 2);
   assert.equal(results.find(result => result.status === 'rejected').reason.code, 'BUDGET_EXCEEDED');
   assert.deepEqual(h.storage.data.get('sms-budget:2026-12'), {
-    reserved: 3, reservedMicros: 21, accepted: 2, rejected: 0, unknown: 1,
+    openingMicros: 0, reserved: 3, reservedMicros: 21, accepted: 2, rejected: 0, unknown: 1,
   });
   h.now += 60000;
   h.rebuild();
@@ -758,4 +763,22 @@ test('public monthly budget is atomic, survives restart and resets at UTC+8 mont
   assert.equal(h.storage.data.get('sms-budget:2026-12').reservedMicros, 21);
   assert.equal(h.storage.data.get('sms-budget:2027-01').reservedMicros, 7);
   assert.equal(h.storage.data.get(LEDGER_KEY).totalMicros, 28);
+});
+
+test('public PNVS fails closed without budget and preserves a verified opening balance', async () => {
+  const h = await fixture({ PHONE_RELEASE_MODE: 'public' });
+  h.env.PHONE_SMS_PROVIDER = 'aliyun';
+  h.rebuild();
+  await assert.rejects(h.send(), { code: 'SMS_CONFIG' });
+  assert.equal(h.calls.length, 0);
+  const budget = { aliyunUnitCostMicros: 7, dailyBudgetMicros: 100, monthlyBudgetMicros: 21 };
+  h.env.PHONE_SMS_PUBLIC_BUDGET = JSON.stringify({ ...budget, openingMonth: '2026-11', openingMicros: 14 });
+  h.now = Date.parse('2026-11-26T12:00:00Z');
+  await h.send();
+  h.env.PHONE_SMS_PUBLIC_BUDGET = JSON.stringify(budget);
+  h.now += 86400000;
+  h.rebuild();
+  await assert.rejects(h.send('13700000000'), { code: 'BUDGET_EXCEEDED' });
+  assert.equal(h.storage.data.get('sms-budget:2026-11').openingMicros, 14);
+  assert.equal(h.storage.data.get(LEDGER_KEY).totalMicros, 7);
 });

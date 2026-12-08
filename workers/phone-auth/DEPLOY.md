@@ -4,12 +4,12 @@
 
 ## PNVS 迁移与回滚（2026-12-08）
 
-- 迁移前活跃版本为 `420fd54c-941a-40bc-8c6a-ba37ba7026eb`（Relay，100%），网站 Pages 发布为 `f0f1c0a7-e235-456f-88d1-2253423f4ccb`。独立 Worker、生产路由以及原 SQLite DO 绑定继续使用。下方章节是历史部署证据。
+- 迁移前活跃版本为 `420fd54c-941a-40bc-8c6a-ba37ba7026eb`（Relay，100%），预算门禁候选 `7b244eb5-c1ba-4f00-9663-dd39406ff52c` 已上传待验收，网站 Pages 发布为 `f0f1c0a7-e235-456f-88d1-2253423f4ccb`。独立 Worker、生产路由以及原 SQLite DO 绑定继续使用。下方章节是历史部署证据。
 - `PHONE_AUTH_POLICY`、`PHONE_AUTH_V2_POLICY` 保留账本既有指纹。现有发送限制为每号码 3 条、每 IP 3 条、全站 100 条，每号码锁 600 秒。上线同时保留分钟级请求限制与现行公用账本。
-- 通过现有版本管理设置 `PHONE_SMS_PUBLIC_BUDGET={"aliyunUnitCostMicros":60000,"dailyBudgetMicros":6000000,"monthlyBudgetMicros":30000000}`。金额为人民币微元。日费用沿用同一账本当日已预留金额，月费用按北京时间自然月记录，从新策略开始预留；旧累计计数无法反推出本月历史支出。Relay 回退期间每条按原策略 0.20 元预留，PNVS 按公开起始价 0.06 元预留。供应商拒绝或超时保留预留金额。
+- 通过现有版本管理设置 `PHONE_SMS_PUBLIC_BUDGET={"aliyunUnitCostMicros":60000,"dailyBudgetMicros":6000000,"monthlyBudgetMicros":30000000}`。金额为人民币微元。日费用沿用同一账本当日已预留金额，月费用按北京时间自然月记录。若当前月已有支出，将经过核对的金额或其保守上界设为同一政策的 `openingMicros`，并填写 `openingMonth`（YYYY-MM）；旧累计计数不能直接作为当月费用。已进入公开模式的 PNVS 发码或候选分流缺少费用策略即关闭发码。Relay 回退期间每条按原策略 0.20 元预留，PNVS 按公开起始价 0.06 元预留。供应商拒绝或超时保留预留金额。
 - 先上传候选，默认供应商保持 `relay`。由平台 Secret 传入唯一授权测试号码 `PHONE_SMS_ALIYUN_CANARY_PHONE`（11 位），仅其登录/注册发码尝试 PNVS。上传后核对既有 Secret 名称及类型、DO 绑定、发布门禁、预留预算和回滚目标。确认候选成功发送、真实消费后，再将生产默认供应商改为 `aliyun` 并移除候选号码 Secret。生产管理和邮箱再验分别由 `PHONE_ACCOUNT_MANAGEMENT_ENABLED`、`PHONE_EMAIL_REAUTH_ENABLED` 控制。
 - 新 PNVS challenge 两端均使用默认方案，历史 PNVS challenge 继续使用原方案。登录和注册使用 `PHONE_SMS_TEMPLATE_CODE=100001`，换绑新号码用 `100002`，绑定用 `100004`，已绑定号码再验用 `100005`。Relay 在途 challenge 根据原 provider 核验。供应商成功受理不代表已送达或已计费。
-- 既有鉴权的 `/_admin/status` 汇总展示日预留计数和金额、自然月预留、供应商受理、明确失败及未知结果。月预留减去上述三种结果为未记录结果。运营商回执与实账金额由供应商后台核对，接口返回空值。禁用发码用 `PHONE_SMS_ENABLED=false`。PNVS 有流量后，回退优先使用保留费用控制和历史方案识别的相同代码版本，显式将新发送配置为 Relay；保留 PNVS Secrets，以供在途 PNVS challenge 核验。
+- 既有鉴权的 `/_admin/status` 汇总展示日预留计数和金额、自然月预留、供应商受理、明确失败及未知结果。月预留减去上述三种结果为未记录结果。运营商回执与实账金额由供应商后台核对，接口返回空值。禁用发码用 `PHONE_SMS_ENABLED=false`。PNVS 有流量后，回退优先使用保留费用控制和历史方案识别的相同代码版本，显式将新发送配置为 Relay；保留 PNVS Secrets，以供在途 PNVS challenge 核验。退回历史版本前，先停止 PNVS 发送并等待 300 秒，避免历史代码按旧方案核验新验证码。
 - Wrangler 的 `keep_vars` 保留当前发布配置。版本切换显式变更供应商和预算，常规构建禁止把这些值写入默认配置。
 
 ## 交付与验证

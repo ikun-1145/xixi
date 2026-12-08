@@ -168,7 +168,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           if (loginOnly && env?.PHONE_SMS_PROVIDER === 'relay' && !Object.hasOwn(input, 'challenge_id')) invalid();
           if (Object.hasOwn(input, 'challenge_id')) operationId(input.challenge_id);
           if (!managementEnabled && !['login', 'reauth'].includes(input.purpose)) throw new PhoneAuthError('IDENTITY_DISABLED', 503);
-          if (!['login', 'bind', 'change', 'unbind', 'reauth'].includes(input.purpose) ||
+          if (!['login', 'bind', 'change', 'reauth'].includes(input.purpose) ||
               typeof input.turnstile_token !== 'string' || !input.turnstile_token.length || input.turnstile_token.length > 2048) invalid();
           let trusted = { ip: ingressIp(request) };
           if (input.purpose === 'reauth') {
@@ -182,7 +182,6 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             proof(input.reauth_token);
             const auth = await authenticated();
             const grant = await recent(auth, input.purpose);
-            if (input.purpose === 'unbind' && grant.method !== 'email') throw new PhoneAuthError('ALTERNATIVE_LOGIN_REQUIRED', 403);
             trusted = { ...context(auth), reauthenticatedAt: grant.issued_at };
           } else if (input.reauth_token !== undefined) invalid();
           const sent = await sms.sendPhoneCode(env, { phone: input.phone, purpose: input.purpose, turnstile_token: input.turnstile_token,

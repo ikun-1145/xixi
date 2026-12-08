@@ -47,7 +47,9 @@ test('canary persistent reservation cap survives concurrency, next day, restart 
   assert.equal(sends.filter(r=>r.reason?.code==='CANARY_LIMITED').length,1);
   assert.equal(h.calls.filter(c=>c==='supplier').length,3);
   h.advance(86400000); h.rebuild(); await assert.rejects(h.send(phones[3]),{code:'CANARY_LIMITED'});
-  h.env.PHONE_RELEASE_MODE='public'; await assert.rejects(h.send(phones[3]),{code:'RELEASE_CONFIG'});
+  h.env.PHONE_RELEASE_MODE='public';
+  h.env.PHONE_SMS_PUBLIC_BUDGET=JSON.stringify({aliyunUnitCostMicros:1,dailyBudgetMicros:100,monthlyBudgetMicros:300});
+  await assert.rejects(h.send(phones[3]),{code:'RELEASE_CONFIG'});
   h.env.PHONE_RELEASE_MODE='canary'; h.advance(86400000);h.rebuild();await assert.rejects(h.send(phones[3]),{code:'CANARY_LIMITED'});
   assert.equal(h.storage.data.get(LEDGER_KEY).testReserved,3);
 });

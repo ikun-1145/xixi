@@ -115,7 +115,9 @@ try {
   assert.equal((await check(phones[1], second.challenge_id)).status, 409);
 
   const third = await (await send(phones[2])).json();
-  bindings.PHONE_SMS_PROVIDER = 'aliyun'; delete bindings.SMS_RELAY_URL; delete bindings.SUNLAND_SMS_RELAY_KEY;
+  bindings.PHONE_SMS_PROVIDER = 'aliyun';
+  bindings.PHONE_SMS_PUBLIC_BUDGET = JSON.stringify({aliyunUnitCostMicros:7,dailyBudgetMicros:700,monthlyBudgetMicros:2100});
+  delete bindings.SMS_RELAY_URL; delete bindings.SUNLAND_SMS_RELAY_KEY;
   await restart(); assert.equal((await check(phones[2], third.challenge_id)).status, 200); assert.equal(aliyunCalls, 0);
   const fourth = await (await send(phones[3])).json(); assert.equal(aliyunCalls, 1);
   bindings.PHONE_SMS_PROVIDER = 'relay'; bindings.SMS_RELAY_URL = 'https://relay.invalid/send'; bindings.SUNLAND_SMS_RELAY_KEY = 'synthetic-runtime-relay-key';
@@ -175,6 +177,7 @@ try {
   // A second SQLite-backed DO models the one-time migration-day grant.
   await runtime.dispose(); runtime=undefined;
   options.resourcePersistencePath=join(root,'temporary-grant');
+  delete bindings.PHONE_SMS_PUBLIC_BUDGET;
   Object.assign(bindings,{PHONE_TEST_NOW:String(Date.parse('2026-11-19T04:00:00Z')),
     PHONE_RELEASE_MODE:'canary', PHONE_AUTH_POLICY:JSON.stringify({perPhoneDaily:10,perIpDaily:20,dailyLimit:20,
       unitCostMicros:7,dailyBudgetMicros:140,totalBudgetMicros:140,ipRequestsPerMinute:100,globalRequestsPerMinute:200}),

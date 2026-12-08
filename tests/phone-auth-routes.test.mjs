@@ -224,6 +224,11 @@ test('unbind requires email proof and skips SMS; phone proof is rejected', async
   const success = fixture();
   assert.deepEqual((await success.invoke('/v1/phone/unbind', proofBody())).data, { ok: true });
   assert.equal(success.calls.some(x => x[0] === 'check'), false);
+  const noSms = await success.invoke('/v1/phone/send-code', {
+    phone: PHONE, purpose: 'unbind', turnstile_token: 'captcha', reauth_token: PROOF,
+  });
+  assert.equal(noSms.data.code, 'INVALID_REQUEST');
+  assert.equal(success.calls.some(x => x[0] === 'send'), false);
   const blocked = fixture({ proofMethod: 'phone' });
   assert.equal((await blocked.invoke('/v1/phone/unbind', proofBody())).data.code, 'ALTERNATIVE_LOGIN_REQUIRED');
   assert.equal(blocked.calls.some(x => x[0] === 'mutate'), false);
