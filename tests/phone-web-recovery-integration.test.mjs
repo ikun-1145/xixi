@@ -29,11 +29,12 @@ test('lost HTTP response retains client handle for one-time verification through
     PHONE_SMS_CANARY_PHONE_HASHES:JSON.stringify([createHmac('sha256','synthetic-hmac-secret-at-least-32-characters').update('phone\0'+'13800000000').digest('hex')]),
     PHONE_AUTH_HMAC_KEY:'synthetic-hmac-secret-at-least-32-characters',PHONE_AUTH_HMAC_KEY_ID:'v1',
     PHONE_AUTH_ADMIN_TOKEN:'synthetic-admin-token-at-least-32-characters',SMS_RELAY_URL:'https://relay.invalid/send',
-    SUNLAND_SMS_RELAY_KEY:'synthetic-relay-key',TURNSTILE_SECRET:'synthetic-turnstile',PHONE_TURNSTILE_HOSTNAME:'sunland.dev',
+    SUNLAND_SMS_RELAY_KEY:'synthetic-relay-key', PHONE_CAPTCHA_PROVIDER:'geetest',
+    GEETEST_SERVER_KEY:'synthetic-geetest-key', GEETEST_ID:'a'.repeat(32),
     PHONE_AUTH_POLICY:JSON.stringify({perPhoneDaily:3,perIpDaily:3,dailyLimit:3,unitCostMicros:1,dailyBudgetMicros:3,
       totalBudgetMicros:3,ipRequestsPerMinute:20,globalRequestsPerMinute:30})};
   const coordinator=new PhoneAuthCoordinator({storage},env,{now:()=>now,fetchImpl:async(url,init)=>{
-    if(new URL(url).hostname==='challenges.cloudflare.com')return Response.json({success:true,hostname:'sunland.dev',action:'phone_login',challenge_ts:new Date(now).toISOString()});
+    if(new URL(url).hostname==='gcaptcha4.geetest.com')return Response.json({result:'success'});
     assert.equal(new URL(url).hostname,'relay.invalid');relayCalls++;code=JSON.parse(init.body).code;return Response.json({ok:1});
   }});
   const init=await coordinator.fetch(new Request('https://internal/initialize',{method:'POST',headers:{Authorization:'Bearer '+env.PHONE_AUTH_ADMIN_TOKEN},body:'{}'}));
@@ -60,7 +61,9 @@ test('lost HTTP response retains client handle for one-time verification through
   const dom=new JSDOM('<meta name="sunland-turnstile-sitekey" content="synthetic">',{url:'https://sunland.dev',runScripts:'outside-only'});
   t.after(()=>dom.window.close());dom.window.AbortController=AbortController;dom.window.crypto.randomUUID=crypto.randomUUID.bind(crypto);
   dom.window.eval(readFileSync(new URL('../p/js/phone-auth.js',import.meta.url),'utf8'));
-  const options={getToken:()=>null,captcha:async()=> 'synthetic-captcha',fetchImpl};
+  const options={getToken:()=>null,captcha:async()=>JSON.stringify({
+    lot_number:'synthetic-lot',captcha_output:'fixture-output',pass_token:'fixture-pass',gen_time:String(Math.floor(now/1000)),
+  }),fetchImpl};
   const client=dom.window.SunlandPhoneAuth.createClient(options);
   await assert.rejects(client.send('13800000000','login'),{code:'SEND_UNCERTAIN'});
   const saved=dom.window.sessionStorage.getItem('sunland.phone.pending.v1');

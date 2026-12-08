@@ -12,6 +12,12 @@
 - 既有鉴权的 `/_admin/status` 汇总展示日预留计数和金额、自然月预留、供应商受理、明确失败及未知结果。月预留减去上述三种结果为未记录结果。运营商回执与实账金额由供应商后台核对，接口返回空值。禁用发码用 `PHONE_SMS_ENABLED=false`。PNVS 有流量后，回退优先使用保留费用控制和历史方案识别的相同代码版本，显式将新发送配置为 Relay；保留 PNVS Secrets，以供在途 PNVS challenge 核验。退回历史版本前，先停止 PNVS 发送并等待 300 秒，避免历史代码按旧方案核验新验证码。
 - Wrangler 的 `keep_vars` 保留当前发布配置。版本切换显式变更供应商和预算，常规构建禁止把这些值写入默认配置。
 
+## GeeTest 人机验证切换
+
+- Web 和 Flutter 复用邮箱验证码的 GeeTest v4，手机号发码请求改用 `geetest_token`。启用手机号候选版本前，给独立 Worker 绑定与邮箱登录同款的 `GEETEST_ID` 及 `GEETEST_SERVER_KEY`，再显式设置 `PHONE_CAPTCHA_PROVIDER=geetest`。服务端只接受所设供应商的凭据，配置缺失时停止发码。
+- GeeTest 二次校验在原 DO 内执行。按 `lot_number` 记录短期一次性凭据，表单重排、换号码和并发请求都不能重用。验证码、预算和 Relay/PNVS 路由沿用原账本。
+- 先部署验证配置齐全的单号码候选，再以真实交互验收，随后发布 Web。保留此前的 Worker 和客户端版本配对作为回滚目标。
+
 ## 交付与验证
 
 - 入口 `standalone-entry.js`，配置 `wrangler.jsonc`；自身承载 PhoneAuthCoordinator，绑定 PHONE_AUTH_COORDINATOR、固定对象 sunland-phone-auth-v1。无 KV、service binding、邮件或 AI 供应商依赖，无 cron。

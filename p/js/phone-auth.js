@@ -86,7 +86,7 @@
     });}finally{widget?.destroy?.();}
   }
   function decode(token) {try {let p=String(token).split('.')[1].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(global.atob(p.padEnd(Math.ceil(p.length/4)*4,'=')));}catch{return null;}}
-  function createClient({getToken=()=>global.localStorage.getItem('token'),fetchImpl=(...args)=>global.fetch(...args),timeoutMs=12000,sendTimeoutMs=20000,captcha=runTurnstile,emailCaptcha=runEmailCaptcha}={}) {
+  function createClient({getToken=()=>global.localStorage.getItem('token'),fetchImpl=(...args)=>global.fetch(...args),timeoutMs=12000,sendTimeoutMs=20000,captcha=(_action, options)=>runEmailCaptcha(options),emailCaptcha=runEmailCaptcha}={}) {
     let epoch=0, sending=false;const controllers=new Set();
     const pendingKey='sunland.phone.pending.v1';
     // The handle is deliberately independent of phone, OTP, tokens and CAPTCHA.
@@ -155,14 +155,14 @@
       if(sending)throw failure('BUSY');if(pending())throw failure('SEND_UNCERTAIN');if(cooldown(phone)>0)throw failure('RATE_LIMITED');sending=true;
       const snapshot=capture(),controller=new global.AbortController();controllers.add(controller);
       try{
-        const turnstile_token=await captcha('phone_'+purpose,{signal:controller.signal});assert(snapshot);
-        if(typeof turnstile_token!=='string'||!turnstile_token.length||turnstile_token.length>2048)throw failure('CAPTCHA_FAILED');
+        const geetest_token=await captcha('phone_'+purpose,{signal:controller.signal});assert(snapshot);
+        if(typeof geetest_token!=='string'||!geetest_token.length||geetest_token.length>4096)throw failure('CAPTCHA_FAILED');
         if(purpose!=='login'&&!snapshot.token)throw failure('UNAUTHORIZED');
         const challenge_id=global.crypto.randomUUID();
         rememberPending(challenge_id,purpose,registration?.operation_id);
         let r;
         try {
-          r=await request('/v1/phone/send-code',{phone,purpose,turnstile_token,challenge_id,...(reauth_token?{reauth_token}:{}),...(registration?{email:registration.email,operation_id:registration.operation_id}:{})},{auth:purpose!=='login',snapshot,deadlineMs:sendTimeoutMs});
+          r=await request('/v1/phone/send-code',{phone,purpose,geetest_token,challenge_id,...(reauth_token?{reauth_token}:{}),...(registration?{email:registration.email,operation_id:registration.operation_id}:{})},{auth:purpose!=='login',snapshot,deadlineMs:sendTimeoutMs});
           if(r.success!==true||r.challenge_id!==challenge_id||!Number.isInteger(r.retry_after)||r.retry_after<0||r.retry_after>600||!Number.isInteger(r.expires_in)||r.expires_in<0||r.expires_in>300)throw failure('SERVICE_UNAVAILABLE');
         } catch(error) {
           if(error?.code==='SESSION_CHANGED')throw error;

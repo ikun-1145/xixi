@@ -2,6 +2,7 @@ import { PhoneAuthError } from './errors.js';
 import { createPhoneIdentity } from './identity.js';
 import { sendPhoneCode, checkPhoneCode, checkUnifiedPhoneCode, requireUnifiedPhoneProof } from './service.js';
 import { validatePhoneEmailConfig } from './email-reauth.js';
+import { phoneCaptchaField } from './geetest.js';
 
 const PREFIX = '/v1/phone/';
 const ROUTES = new Set(['send-code', 'verify-code', 'unified/verify', 'unified/email/send', 'unified/register', 'unified/register-phone', 'status', 'reauth/email/send', 'reauth/email', 'reauth/phone', 'bind', 'change', 'unbind', 'delete-authorize']);
@@ -151,7 +152,8 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
         }
 
         if (route === 'send-code') {
-          fields(input, ['phone', 'purpose', 'turnstile_token'], ['reauth_token', 'challenge_id', 'email', 'operation_id']);
+          const captchaField = phoneCaptchaField(env);
+          fields(input, ['phone', 'purpose', captchaField], ['reauth_token', 'challenge_id', 'email', 'operation_id']);
           const registration = Object.hasOwn(input, 'email') || Object.hasOwn(input, 'operation_id');
           let registrationOtp, registrationPhoneHash;
           if (registration) {
@@ -169,7 +171,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           if (Object.hasOwn(input, 'challenge_id')) operationId(input.challenge_id);
           if (!managementEnabled && !['login', 'reauth'].includes(input.purpose)) throw new PhoneAuthError('IDENTITY_DISABLED', 503);
           if (!['login', 'bind', 'change', 'reauth'].includes(input.purpose) ||
-              typeof input.turnstile_token !== 'string' || !input.turnstile_token.length || input.turnstile_token.length > 2048) invalid();
+              typeof input[captchaField] !== 'string' || !input[captchaField].length || input[captchaField].length > 4096) invalid();
           let trusted = { ip: ingressIp(request) };
           if (input.purpose === 'reauth') {
             if (input.reauth_token !== undefined) invalid();
@@ -184,7 +186,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             const grant = await recent(auth, input.purpose);
             trusted = { ...context(auth), reauthenticatedAt: grant.issued_at };
           } else if (input.reauth_token !== undefined) invalid();
-          const sent = await sms.sendPhoneCode(env, { phone: input.phone, purpose: input.purpose, turnstile_token: input.turnstile_token,
+          const sent = await sms.sendPhoneCode(env, { phone: input.phone, purpose: input.purpose, [captchaField]: input[captchaField],
             ...(Object.hasOwn(input, 'challenge_id') ? { challenge_id: input.challenge_id } : {}) }, trusted);
           if (registration) {
             await hooks.sendPhoneReauthEmail({ env, email: input.email, otp: registrationOtp, bindCode: value => JSON.stringify([value, registrationPhoneHash, input.challenge_id, input.operation_id]) });

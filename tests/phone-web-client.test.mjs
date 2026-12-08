@@ -11,7 +11,7 @@ function harness(options={}){
  return {dom,client,calls,setToken:v=>token=v,setTime:v=>now=v,api:dom.window.SunlandPhoneAuth};
 }
 test('send uses contract fields, specific captcha action and no client selected user id',async()=>{
- const h=harness();await h.client.send('+8613800000000','login');assert.match(h.calls[0].url,/\/v1\/phone\/send-code$/);assert.deepEqual({...h.calls[0].body,challenge_id:'id'},{phone:'13800000000',purpose:'login',turnstile_token:'captcha-phone_login',challenge_id:'id'});assert.match(h.calls[0].body.challenge_id,/^[0-9a-f-]{36}$/);assert.ok(!h.calls[0].headers.Authorization);
+ const h=harness();await h.client.send('+8613800000000','login');assert.match(h.calls[0].url,/\/v1\/phone\/send-code$/);assert.deepEqual({...h.calls[0].body,challenge_id:'id'},{phone:'13800000000',purpose:'login',geetest_token:'captcha-phone_login',challenge_id:'id'});assert.match(h.calls[0].body.challenge_id,/^[0-9a-f-]{36}$/);assert.ok(!h.calls[0].headers.Authorization);
  assert.ok(h.api.cooldown('13800000000')>0);h.dom.window.close();
 });
 test('bad phone and duplicate same-client pending sends fail before a second network request',async()=>{
@@ -31,8 +31,14 @@ test('full fetch timeout is bounded even if transport ignores abort',async()=>{
 test('cancel and changed token discard late responses',async()=>{
  let resolve;const h=harness({fetchImpl:()=>new Promise(r=>resolve=r)});const p=h.client.status();h.client.cancel();resolve(Response.json({bound:false,phone:null,has_email:true}));await assert.rejects(p,{code:'SESSION_CHANGED'});h.dom.window.close();
 });
-test('no configured Turnstile sitekey fails closed without contacting SMS API',async()=>{
- const h=harness();h.dom.window.document.querySelector('meta').remove();const client=h.api.createClient({fetchImpl:async()=>{assert.fail('must not call API');}});await assert.rejects(client.send('13800000000','login'),{code:'SMS_DISABLED'});h.dom.window.close();
+test('failed GeeTest never contacts the SMS API', async t => {
+  const h = harness();
+  t.after(() => h.dom.window.close());
+  h.dom.window.initGeetest4 = (_options, callback) => callback({
+    onSuccess() {}, onReady() {}, onError(fn) { fn(); },
+  });
+  const client = h.api.createClient({ fetchImpl: async () => assert.fail('must not call API') });
+  await assert.rejects(client.send('13800000000','login'), { code: 'CAPTCHA_FAILED' });
 });
 test('refresh session validates same subject and does not replay sensitive requests',async()=>{
  const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');const old='e30.'+encode({id:'user-a'})+'.old',next='e30.'+encode({id:'user-a'})+'.new';
@@ -145,4 +151,27 @@ test('SMS disabled after reservation retains the handle until reviewed',async()=
 test('unknown verification result retains the handle and warns against resending',async()=>{
  const h=harness();let id;const c=h.api.createClient({captcha:async()=> 'mock',fetchImpl:async(url,init)=>{if(url.endsWith('send-code')){id=JSON.parse(init.body).challenge_id;return Response.json({success:true,challenge_id:id,expires_in:300,retry_after:600});}throw Error('lost');}});
  await c.send('13800000000','login');await assert.rejects(c.login('13800000000',id,'123456'),{code:'VERIFY_UNCERTAIN'});assert.equal(c.recovery('login').challenge_id,id);h.dom.window.close();
+});
+
+test('default phone captcha opens the existing GeeTest widget without Turnstile', async t => {
+  const h = harness();
+  t.after(() => h.dom.window.close());
+  const w = h.dom.window;
+  const payload = { lot_number: 'fixture-lot', captcha_output: 'output', pass_token: 'pass', gen_time: '1760000000' };
+  let passes, calls = 0;
+  w.turnstile = { render() { assert.fail('Turnstile must not run for phone sends'); } };
+  w.initGeetest4 = (options, callback) => {
+    assert.equal(options.captchaId, 'ad3a8126afe716ccd4541f35d428071e');
+    callback({ onSuccess(fn) { passes = fn; }, onReady(fn) { fn(); }, onError() {}, showCaptcha() { passes(); },
+      getValidate() { return payload; } });
+  };
+  const client = h.api.createClient({ getToken: () => null, fetchImpl: async (_url, req) => {
+    const body = JSON.parse(req.body);
+    assert.deepEqual(JSON.parse(body.geetest_token), payload);
+    assert.ok(!Object.hasOwn(body, 'turnstile_token'));
+    calls++;
+    return Response.json({ success: true, challenge_id: body.challenge_id, expires_in: 300, retry_after: 600 });
+  } });
+  await client.send('13800000000', 'login');
+  assert.equal(calls, 1);
 });

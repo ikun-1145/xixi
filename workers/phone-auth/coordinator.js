@@ -2,6 +2,7 @@ import { DypnsapiClient } from './dypnsapi.js';
 import { SmsRelayClient, smsProvider, requireRelayTemplatePurpose } from './relay.js';
 import { PhoneAuthError, requireSmsEnabled } from './errors.js';
 import { requestJson } from './http.js';
+import { geetestConfig, parseGeeTest, phoneCaptchaField, verifyGeeTest } from './geetest.js';
 import { releasePolicy, allowCanaryRecipient, requireAdmin } from './release-policy.js';
 
 export const SINGLETON_NAME = 'sunland-phone-auth-v1';
@@ -65,13 +66,14 @@ function settings(env) {
   if (!policy || policyFields.some(k => !positive(policy[k])) || policy.dailyLimit > 10000 ||
       typeof env.PHONE_AUTH_HMAC_KEY !== 'string' || env.PHONE_AUTH_HMAC_KEY.length < 32 ||
       !/^[a-zA-Z0-9_-]{1,32}$/.test(env.PHONE_AUTH_HMAC_KEY_ID || '') ||
-      typeof env.TURNSTILE_SECRET !== 'string' || !env.TURNSTILE_SECRET.trim() ||
-      !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/.test(env.PHONE_TURNSTILE_HOSTNAME || '')) fail('SMS_CONFIG', 503);
+      (phoneCaptchaField(env) === 'turnstile_token' &&
+        (typeof env.TURNSTILE_SECRET !== 'string' || !env.TURNSTILE_SECRET.trim() ||
+        !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/.test(env.PHONE_TURNSTILE_HOSTNAME || '')))) fail('SMS_CONFIG', 503);
   return policy;
 }
 
-function validate(input, context, operation, now) {
-  const fields = operation === 'send' ? ['phone', 'purpose', 'turnstile_token'] : ['phone', 'purpose', 'challenge_id', 'code'];
+function validate(input, context, operation, now, captchaField = 'turnstile_token') {
+  const fields = operation === 'send' ? ['phone', 'purpose', captchaField] : ['phone', 'purpose', 'challenge_id', 'code'];
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
       fields.some(k => !Object.hasOwn(input, k)) ||
       Object.keys(input).some(k => !fields.includes(k) && !(operation === 'send' && k === 'challenge_id')) ||
@@ -79,7 +81,8 @@ function validate(input, context, operation, now) {
   const phone = input.phone.startsWith('+86') ? input.phone.slice(3) : input.phone;
   if (!/^1[3-9]\d{9}$/.test(phone)) fail('INVALID_REQUEST');
   if (operation === 'send') {
-    if (typeof input.turnstile_token !== 'string' || !input.turnstile_token.length || input.turnstile_token.length > 2048 ||
+    if (typeof input[captchaField] !== 'string' || !input[captchaField].length ||
+        input[captchaField].length > (captchaField === 'geetest_token' ? 4096 : 2048) ||
         (Object.hasOwn(input, 'challenge_id') && (typeof input.challenge_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(input.challenge_id)))) fail('INVALID_REQUEST');
   } else if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.challenge_id || '') ||
       typeof input.code !== 'string' || !/^\d{6}$/.test(input.code)) fail('INVALID_REQUEST');
@@ -215,14 +218,22 @@ export class PhoneAuthCoordinator {
   async prepare(input, context, operation, extraFingerprint) {
     const policy = settings(this.env);
     const now = this.now();
-    const normalized = validate(input, context, operation, now);
+    const captchaField = operation === 'send' ? phoneCaptchaField(this.env) : undefined;
+    const normalized = validate(input, context, operation, now, captchaField);
+    const geetest = captchaField === 'geetest_token' ? parseGeeTest(input.geetest_token) : null;
+    if (geetest) {
+      geetestConfig(this.env);
+      const issuedAt = Number(geetest.gen_time) * 1000;
+      if (now - issuedAt > TTL || issuedAt - now > 30000) fail('CAPTCHA_FAILED', 403);
+    }
     const [phoneHash, ipHash, principalHash] = await Promise.all([
       digest(this.env.PHONE_AUTH_HMAC_KEY, 'phone', normalized.phone),
       digest(this.env.PHONE_AUTH_HMAC_KEY, 'ip', normalized.ip),
       digest(this.env.PHONE_AUTH_HMAC_KEY, 'principal', normalized.principal),
     ]);
     if (operation === 'send') allowCanaryRecipient(releasePolicy(this.env), phoneHash);
-    const tokenHash = operation === 'send' ? await digest(this.env.PHONE_AUTH_HMAC_KEY, 'turnstile-token:v1', input.turnstile_token) : null;
+    const tokenHash = operation === 'send' ? await digest(this.env.PHONE_AUTH_HMAC_KEY,
+      geetest ? 'geetest-lot:v1' : 'turnstile-token:v1', geetest?.lot_number ?? input.turnstile_token) : null;
     const claimed = await this.transaction(async tx => {
       const now = this.now();
       const account = await this.account(tx, now);
@@ -245,7 +256,7 @@ export class PhoneAuthCoordinator {
       return claimed;
     });
     if (!claimed) fail('CAPTCHA_FAILED', 403);
-    return { ...normalized, phoneHash, ipHash, principalHash, policy };
+    return { ...normalized, phoneHash, ipHash, principalHash, policy, geetest, captchaField };
   }
 
   async send(input, context) {
@@ -273,21 +284,25 @@ export class PhoneAuthCoordinator {
       extraFingerprint = await ledgerFingerprint(this.env, policy, release);
     }
     const prepared = await this.prepare(input, context, 'send', extraFingerprint);
-    const { phone, ip, phoneHash, ipHash, principalHash, policy } = prepared;
+    const { phone, ip, phoneHash, ipHash, principalHash, policy, geetest, captchaField } = prepared;
     const relay = provider === 'relay' ? new SmsRelayClient(this.env, { fetchImpl: this.fetchImpl }) : null;
     if (relay && !['login', 'reauth'].includes(input.purpose) &&
         !(this.env.PHONE_ACCOUNT_MANAGEMENT_ENABLED === 'true' && ['bind', 'change'].includes(input.purpose))) fail('INVALID_REQUEST');
-    const { status, data } = await requestJson('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-      method: 'POST', cache:'no-store', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ secret: this.env.TURNSTILE_SECRET, response: input.turnstile_token, remoteip: ip }),
-    }, { fetchImpl: this.fetchImpl, timeoutMs: Number(this.env.PHONE_API_TIMEOUT_MS ?? 5000) });
-    const challengeTime = Date.parse(data?.challenge_ts);
-    if (status !== 200 || data?.success !== true || data.hostname !== this.env.PHONE_TURNSTILE_HOSTNAME ||
-        data.action !== `phone_${input.purpose}` || !Number.isFinite(challengeTime) ||
-        this.now() - challengeTime > TTL || challengeTime - this.now() > 30000) fail('CAPTCHA_FAILED', 403);
+    if (geetest) {
+      await verifyGeeTest(geetest, this.env, this.fetchImpl);
+    } else {
+      const { status, data } = await requestJson('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+        method: 'POST', cache:'no-store', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ secret: this.env.TURNSTILE_SECRET, response: input.turnstile_token, remoteip: ip }),
+      }, { fetchImpl: this.fetchImpl, timeoutMs: Number(this.env.PHONE_API_TIMEOUT_MS ?? 5000) });
+      const challengeTime = Date.parse(data?.challenge_ts);
+      if (status !== 200 || data?.success !== true || data.hostname !== this.env.PHONE_TURNSTILE_HOSTNAME ||
+          data.action !== `phone_${input.purpose}` || !Number.isFinite(challengeTime) ||
+          this.now() - challengeTime > TTL || challengeTime - this.now() > 30000) fail('CAPTCHA_FAILED', 403);
+    }
 
     const now = this.now();
-    validate(input, context, 'send', now);
+    validate(input, context, 'send', now, captchaField);
     const id = input.challenge_id ?? crypto.randomUUID();
     const phoneKey = `t:phone:${phoneHash}`;
     const ipKey = `t:ip:${ipHash}`;
@@ -300,7 +315,7 @@ export class PhoneAuthCoordinator {
       attempts: 0, expiresAt: now + TTL, deleteAfter: now + LOCK * 2 };
     const reservedAt = await this.transaction(async tx => {
       const now = this.now();
-      validate(input, context, 'send', now);
+      validate(input, context, 'send', now, captchaField);
       const account = await this.account(tx, now);
       const release = releasePolicy(this.env);
       if (release.mode === 'public' && account.schema !== 2) fail('RELEASE_CONFIG', 503);

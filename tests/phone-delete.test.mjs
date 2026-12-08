@@ -23,7 +23,11 @@ async function deletionFixture(t, { phoneOnly = false, fetchImpl } = {}) {
   const click=async id=>{window.document.getElementById(id).click();await flush();};
   const input=(id,value)=>{const element=window.document.getElementById(id);element.value=value;element.dispatchEvent(new window.Event('input'));};
   if (phoneOnly) {
-    window.turnstile = { render(_element, config) { queueMicrotask(() => config.callback('mock')); return 'mock'; }, remove() {} };
+    window.initGeetest4 = (_options, cb) => {
+      let success;
+      cb({ onSuccess(fn) { success = fn; }, onReady(fn) { fn(); }, onError() {}, showCaptcha() { success(); },
+        getValidate() { return { lot_number: 'synthetic' }; } });
+    };
     window.document.head.insertAdjacentHTML('beforeend', '<meta name="sunland-turnstile-sitekey" content="mock">');
   }
   window.eval(source.replace('await import("./verified-identity.js")','await Promise.reject()'));

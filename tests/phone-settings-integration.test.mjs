@@ -37,7 +37,7 @@ test('settings bind, change and unbind through the actual client and Worker rout
   });
   // Account-management UI remains covered for a future provider with an
   // appropriate template; the current relay deliberately rejects it.
-  const env = { PHONE_IDENTITY_ENABLED: 'true', PHONE_ACCOUNT_MANAGEMENT_ENABLED: 'true', PHONE_EMAIL_REAUTH_ENABLED: 'true', PHONE_SMS_PROVIDER: 'aliyun' };
+  const env = { PHONE_IDENTITY_ENABLED: 'true', PHONE_ACCOUNT_MANAGEMENT_ENABLED: 'true', PHONE_EMAIL_REAUTH_ENABLED: 'true', PHONE_SMS_PROVIDER: 'aliyun', PHONE_CAPTCHA_PROVIDER: 'geetest' };
   const dom = new JSDOM(load('../ai_settings.html'), { url: 'https://sunland.dev/ai_settings.html', runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const w = dom.window, el = id => w.document.getElementById(`phoneSettings${id}`);

@@ -75,7 +75,9 @@ test('real Worker fetch integrates identity, original JWT/email/database-token a
  const store=new Storage(new Map([['account',{schema:2,enabled:true,keyId:'v1',testReserved:0,totalMicros:0,day:Math.floor((now+8*3600000)/86400000),dayCount:0,dayMicros:0,minute:Math.floor(now/60000),minuteCount:0,lastNow:now,
   structureConfig:mac('ledger-structure:v2',[2,'v1',SINGLETON_NAME]),operationConfig:mac('ledger-operation:v2',Object.values(JSON.parse(env.PHONE_AUTH_POLICY)))}]]));
  const fetchMock=mock.method(globalThis,'fetch',async(input,init={})=>{
-  const url=new URL(typeof input==='string'?input:input.url);const body=init.body?JSON.parse(init.body):{};
+  const url=new URL(typeof input==='string'?input:input.url);
+  if(url.hostname==='gcaptcha4.geetest.com')return Response.json({result:'success'});
+  const body=init.body?JSON.parse(init.body):{};
   if(url.hostname==='challenges.cloudflare.com')return Response.json({success:true,hostname:'sunland.dev',action:captchaAction,challenge_ts:new Date().toISOString()});
   if(url.hostname==='dypnsapi.aliyuncs.com'){smsCalls++;return Response.json({Success:true,Code:'OK',Model:{VerifyResult:'PASS'}});}
   assert.equal(url.hostname,'database.test.invalid','live network forbidden');
@@ -195,7 +197,10 @@ test('real Worker fetch integrates identity, original JWT/email/database-token a
   await t.test('website API client uses unified registration and preserves phone management contracts',async()=>{
    const dom=new JSDOM('',{url:'https://sunland.dev',runScripts:'outside-only'});dom.window.AbortController=AbortController;dom.window.crypto.randomUUID=crypto.randomUUID.bind(crypto);
    dom.window.eval(await readFile(new URL('../p/js/phone-auth.js',import.meta.url),'utf8'));
-   const client=dom.window.SunlandPhoneAuth.createClient({captcha:async action=>{captchaAction=action;return crypto.randomUUID();},fetchImpl:(url,init)=>bundle.default.fetch(new Request(url,{...init,headers:{...init.headers,'CF-Connecting-IP':'192.0.2.1'}}),env,{})});
+   Object.assign(env, {PHONE_CAPTCHA_PROVIDER:'geetest',GEETEST_ID:'a'.repeat(32),GEETEST_SERVER_KEY:'synthetic-geetest-key'});
+   const client=dom.window.SunlandPhoneAuth.createClient({captcha:async()=>JSON.stringify({
+     lot_number:crypto.randomUUID(),captcha_output:'fixture-output',pass_token:'fixture-pass',gen_time:String(Math.floor(now/1000)),
+   }),fetchImpl:(url,init)=>bundle.default.fetch(new Request(url,{...init,headers:{...init.headers,'CF-Connecting-IP':'192.0.2.1'}}),env,{})});
    try {
     const operation=crypto.randomUUID(), proof=Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
     const sent=await client.send('13400001234','login');

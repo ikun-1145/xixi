@@ -84,6 +84,15 @@ function harness(overrides = {}) {
   const fetchImpl = async (url, options) => {
     const parsed = new URL(url);
     calls.push(parsed.hostname === 'challenges.cloudflare.com' ? 'captcha' : options.headers['x-acs-action']);
+    if (parsed.hostname === 'gcaptcha4.geetest.com') {
+      calls[calls.length - 1] = 'geetest';
+      assert.equal(parsed.pathname, '/validate');
+      assert.equal(parsed.searchParams.get('captcha_id'), env.GEETEST_ID);
+      const form = new URLSearchParams(options.body);
+      const signed = createHmac('sha256', env.GEETEST_SERVER_KEY).update(form.get('lot_number')).digest('hex');
+      assert.equal(form.get('sign_token'), signed);
+      return Response.json({ result: 'success', ...h.captcha });
+    }
     if (parsed.hostname === 'challenges.cloudflare.com') {
       h.captchaPosts.push(JSON.parse(options.body));
       return Response.json({ success: true, hostname: 'sunland.dev', action: 'phone_login',
@@ -352,4 +361,23 @@ test('server authenticated reauth can establish its own proof without a circular
   const bad = harness(); bad.captcha.action = 'phone_bind';
   await rejects(bad.sendCode(input(phone,'bind'),context),'REAUTH_REQUIRED');
   await rejects(bad.sendCode(input(phone,'reauth'),{...context,identityStatus:'deleting'}),'REAUTH_REQUIRED');
+});
+
+test('GeeTest validates server-side and claims one lot across encodings and recipients', async () => {
+  const h = harness({ PHONE_CAPTCHA_PROVIDER: 'geetest', GEETEST_ID: 'f'.repeat(32),
+    GEETEST_SERVER_KEY: 'mock-only-geetest-key', TURNSTILE_SECRET: undefined });
+  const token = { lot_number: 'fixture-lot', captcha_output: 'output', pass_token: 'pass', gen_time: String(START / 1000) };
+  const request = { phone, purpose: 'login', geetest_token: JSON.stringify(token) };
+  await rejects(h.sendCode(input()), 'INVALID_REQUEST');
+  await rejects(h.sendCode({ ...request, geetest_token: JSON.stringify({ ...token, gen_time: '100' }) }), 'CAPTCHA_FAILED');
+  assert.deepEqual(h.calls, []);
+  await h.sendCode(request);
+  await rejects(h.sendCode({ ...request, phone: '13900000000',
+    geetest_token: JSON.stringify({ gen_time: token.gen_time, pass_token: token.pass_token,
+      captcha_output: token.captcha_output, lot_number: token.lot_number }, null, 2) }), 'CAPTCHA_FAILED');
+  h.captcha.result = 'fail';
+  await rejects(h.sendCode({ ...request, phone: '13900000000',
+    geetest_token: JSON.stringify({ ...token, lot_number: 'rejected-lot' }) }), 'CAPTCHA_FAILED');
+  assert.deepEqual(h.calls, ['geetest', 'SendSmsVerifyCode', 'geetest']);
+  assert.equal(h.storage.data.get(LEDGER_KEY).dayCount, 1);
 });
