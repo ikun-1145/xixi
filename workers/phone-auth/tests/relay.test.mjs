@@ -782,3 +782,24 @@ test('public PNVS fails closed without budget and preserves a verified opening b
   assert.equal(h.storage.data.get('sms-budget:2026-11').openingMicros, 14);
   assert.equal(h.storage.data.get(LEDGER_KEY).totalMicros, 7);
 });
+
+test('only the existing admin status can see the configured canary lock summary', async () => {
+  const h = await fixture({PHONE_RELEASE_MODE:'public', PHONE_SMS_ALIYUN_CANARY_PHONE:phone,
+    PHONE_SMS_PUBLIC_BUDGET:switchBudget});
+  const hash = createHmac('sha256',h.env.PHONE_AUTH_HMAC_KEY).update(`phone\0${phone}`).digest('hex');
+  const challengeId = crypto.randomUUID();
+  h.storage.data.set(`t:phone:${hash}`, {quarantined:true, lockUntil:h.now - 1, challengeId});
+  h.storage.data.set(`t:challenge:${challengeId}`, {status:'failed'});
+  const read = token => h.coordinator.fetch(new Request('https://internal/status',{
+    method:'POST', headers:{Authorization:'Bearer '+token}, body:'{}',
+  }));
+  assert.equal((await read('wrong-token')).status,401);
+  const before = structuredClone(h.storage.data);
+  const response = await read(h.env.PHONE_AUTH_ADMIN_TOKEN);
+  assert.equal(response.status,200);
+  const result = await response.json();
+  assert.deepEqual(result.canary_lock,{state:'quarantined',lock_until:h.now-1,challenge_state:'failed'});
+  assert.equal(JSON.stringify(result).includes(phone),false);
+  assert.equal(JSON.stringify(result).includes(challengeId),false);
+  assert.deepEqual(h.storage.data,before);
+});

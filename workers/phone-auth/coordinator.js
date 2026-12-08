@@ -675,7 +675,20 @@ export class PhoneAuthCoordinator {
           }
           const budget = account.schema === 2 ? publicBudget(this.env) : null;
           const key = budget ? monthKey(now) : null;
+          const canary = this.env.PHONE_SMS_ALIYUN_CANARY_PHONE;
+          let canaryLock;
+          if (path === '/status' && typeof canary === 'string' && /^1[3-9]\d{9}$/.test(canary)) {
+            const phoneHash = await digest(this.env.PHONE_AUTH_HMAC_KEY, 'phone', canary);
+            const lock = await tx.get(`t:phone:${phoneHash}`);
+            const challenge = typeof lock?.challengeId === 'string' ? await tx.get(`t:challenge:${lock.challengeId}`) : null;
+            canaryLock = {
+              state: lock?.quarantined === true ? 'quarantined' : lock?.lockUntil > now ? 'cooldown' : 'clear',
+              lock_until: nonnegative(lock?.lockUntil) ? lock.lockUntil : null,
+              challenge_state: ['sending', 'sent', 'failed', 'verifying', 'consumed'].includes(challenge?.status) ? challenge.status : null,
+            };
+          }
           return { success: true, state: 'ready', schema: account.schema, enabled: account.enabled, mode: policy.mode,
+            ...(canaryLock ? { canary_lock: canaryLock } : {}),
             test_reserved: account.testReserved, total_micros: account.totalMicros,
             day_count: account.dayCount, day_micros: account.dayMicros,
             ...(key ? {
