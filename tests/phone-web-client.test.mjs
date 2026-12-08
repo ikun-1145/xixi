@@ -128,7 +128,7 @@ test('unknown sends and pending verification have clear translations without ret
 });
 
 test('only known pre-reservation denials clear recovery; ambiguous failures remain blocked',async t=>{
- for(const code of ['IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','RELEASE_CONFIG']){
+ for(const code of ['IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','RELEASE_CONFIG','BUDGET_EXCEEDED','RATE_LIMITED']){
   const h=harness({fetchImpl:async()=>Response.json({code},{status:503})});t.after(()=>h.dom.window.close());
   await assert.rejects(h.client.send('13800000000','login'),{code});assert.equal(h.client.recovery('login'),null);
  }

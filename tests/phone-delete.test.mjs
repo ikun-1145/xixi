@@ -10,15 +10,22 @@ const phoneSource=await readFile(new URL('../p/js/phone-auth.js',import.meta.url
 const jwt=claims=>`h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
-async function deletionFixture(t) {
+async function deletionFixture(t, { phoneOnly = false, fetchImpl } = {}) {
   const {window}=new JSDOM('<button id="openAccountDeleteBtn">delete</button><dialog id="accountDeleteDialog"><button id="accountDeleteCloseBtn">close</button><div id="accountDeleteBody"></div></dialog>', {url:'https://sunland.dev/ai_settings.html',runScripts:'outside-only'});
   t.after(()=>window.close());
   const storage=window.localStorage;
-  storage.setItem('token',jwt({id:'user-a',email:'owner@example.test'}));
+  const email = phoneOnly ? null : 'owner@example.test';
+  storage.setItem('token',jwt({id:'user-a',email}));
   storage.setItem('lang','ja');
-  Object.assign(window,{normalizeUserId,vaultPrefix,SunlandDatabaseToken:{get:async()=>jwt({id:'user-a',email:'owner@example.test'})}});
+  Object.assign(window,{normalizeUserId,vaultPrefix,SunlandDatabaseToken:{get:async()=>jwt({id:'user-a',email})}});
+  if (fetchImpl) window.fetch = fetchImpl;
+  if (phoneOnly) window.eval(phoneSource);
   const click=async id=>{window.document.getElementById(id).click();await flush();};
   const input=(id,value)=>{const element=window.document.getElementById(id);element.value=value;element.dispatchEvent(new window.Event('input'));};
+  if (phoneOnly) {
+    window.turnstile = { render(_element, config) { queueMicrotask(() => config.callback('mock')); return 'mock'; }, remove() {} };
+    window.document.head.insertAdjacentHTML('beforeend', '<meta name="sunland-turnstile-sitekey" content="mock">');
+  }
   window.eval(source.replace('await import("./verified-identity.js")','await Promise.reject()'));
   window.initAccountDelete();await flush();
   await click('openAccountDeleteBtn');await click('accountDeleteContinueBtn');
@@ -92,4 +99,47 @@ test('shared client rejects invalid delete proof locally and malformed grants re
   for(const response of [{...validAuthorization,expires_in:0},{...validAuthorization,deletion_token:'bad'},{...validAuthorization,deletion_job_id:'user-a'}]){
     await assert.rejects(apiHarness(t,response).client.authorizeDelete(validProof),error=>error.code==='SERVICE_UNAVAILABLE');
   }
+});
+
+test('phone-only deletion verifies bound number and reuses the authorization operation after a lost response', async t => {
+  const calls = [];
+  const {window, storage, click, input} = await deletionFixture(t, {
+    phoneOnly: true,
+    fetchImpl: async (url, init) => {
+      const path = new URL(url).pathname;
+      const body = JSON.parse(init.body);
+      calls.push({ path, body });
+      switch (path) {
+        case '/v1/phone/status':
+          return Response.json({ bound: true, phone: '+86 *******1234', has_email: false });
+        case '/v1/phone/send-code':
+          assert.equal(body.purpose, 'reauth');
+          return Response.json({ success: true, challenge_id: body.challenge_id, retry_after: 600, expires_in: 300 });
+        case '/v1/phone/reauth/phone':
+          assert.equal(body.action, 'delete');
+          return Response.json({ reauth_token: validProof, expires_in: 300 });
+        case '/v1/phone/delete-authorize':
+          if (calls.filter(call => call.path === path).length === 1) throw Error('simulated lost response');
+          return Response.json(validAuthorization);
+        default:
+          assert.equal(body.action, 'execute');
+          return Response.json({ ok: true, user_id: 'user-a' });
+      }
+    },
+  });
+  assert.equal(window.document.getElementById('accountDeleteCodeInput').getAttribute('autocomplete'), 'one-time-code');
+  input('accountDeletePhoneInput', '13800001234');
+  await click('accountDeleteSendBtn');
+  input('accountDeleteCodeInput', '123456');
+  await click('accountDeleteVerifyBtn');
+  assert.equal(window.document.getElementById('accountDeleteFinalBtn'), null);
+  await click('accountDeleteVerifyBtn');
+  const authorizations = calls.filter(call => call.path === '/v1/phone/delete-authorize');
+  assert.equal(authorizations.length, 2);
+  assert.deepEqual(authorizations[0].body, authorizations[1].body);
+  assert.equal(calls.filter(call => call.path === '/v1/phone/reauth/phone').length, 1);
+  assert.ok(storage.getItem('token'));
+  input('accountDeleteConfirmInput', '删除我的账号');
+  await click('accountDeleteFinalBtn');
+  assert.equal(storage.getItem('token'), null);
 });

@@ -1,7 +1,6 @@
 (function (global) {
   'use strict';
 
-  // The settings entry remains hidden until a separately reviewed rollout.
   const copy = {
     phone:['手机号','手機號碼','Phone','電話番号','전화번호','Teléfono'],
     bind:['绑定','綁定','Link','連携','연결','Vincular'],
@@ -44,7 +43,10 @@
     const value=el('Value'), message=el('Message'), buttons=['Bind','Change','Unbind','AuthSend','AuthNext','TargetSend','TargetConfirm','UnbindSubmit','Review','Cancel'].map(el);
     let status=null, action=null, proof=null, authChallenge=null, targetChallenge=null, authPhone='', targetPhone='', busy=false, generation=0, serial=0, uncertain=false;
     try { uncertain=global.sessionStorage.getItem(operationKey)==='1'; } catch { uncertain=true; }
-    const translate=()=>{root.querySelectorAll('[data-phone-label]').forEach(n=>{n.textContent=tr(n.dataset.phoneLabel);});};
+    const translate=()=>{
+      root.querySelectorAll('[data-phone-label]').forEach(n=>{n.textContent=tr(n.dataset.phoneLabel);});
+      root.querySelectorAll('[data-phone-sms-notice]').forEach(n=>{n.textContent=global.SunlandPhoneAuth.text?.(n.dataset.phoneSmsNotice) || n.dataset.phoneSmsNotice;});
+    };
     function note(text) { message.textContent=text || ''; }
     function render() {
       translate();
@@ -57,6 +59,8 @@
       el('Reauth').hidden=!action||Boolean(proof); el('Target').hidden=!action||!proof||action==='unbind';
       el('UnbindConfirm').hidden=action!=='unbind'||!proof;
       el('Cancel').hidden=!action; el('OldPhoneLabel').hidden=Boolean(status?.has_email);
+      const smsNotice=el('AuthSmsNotice');
+      if(smsNotice) smsNotice.hidden=Boolean(status?.has_email);
       el('ReauthHint').textContent=tr(status?.has_email ? 'emailHint' : 'phoneHint');
       for(const b of buttons) if(b && !['phoneSettingsBind','phoneSettingsChange','phoneSettingsUnbind'].includes(b.id))
         b.disabled=busy || (uncertain && !['phoneSettingsReview','phoneSettingsCancel'].includes(b.id));

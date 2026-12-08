@@ -16,7 +16,7 @@ for (const name of privateFiles) {
 }
 const selected = files.filter(name => mode === 'private-worker'
   ? privateFiles.has(name)
-  : !name.startsWith('phone-') && !privateFiles.has(name));
+  : !privateFiles.has(name));
 if (!selected.length) throw Error(`No ${mode} test files selected`);
 console.log(`Running ${selected.length} ${mode} test files.`);
 const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...selected.map(name => `tests/${name}`)], { stdio: 'inherit' });

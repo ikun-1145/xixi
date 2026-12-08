@@ -13,7 +13,8 @@
     CHALLENGE_INVALID:'验证码错误或已过期，请重新获取', CHALLENGE_EXPIRED:'验证码已过期，请重新获取',
     CHALLENGE_USED:'验证码已使用，请重新获取', CHALLENGE_PENDING:'发送仍在处理中，请稍后再验证', CODE_INVALID:'验证码错误或已过期，请重新获取',
     RATE_LIMITED:'请求过于频繁，请稍后再试', PROVIDER_RATE_LIMITED:'请求过于频繁，请稍后再试',
-    BUDGET_EXCEEDED:'短信服务暂时不可用，请稍后再试', TIMEOUT:'请求超时，请重新获取验证码或刷新状态',
+    BUDGET_EXCEEDED:'短信服务已达费用上限，请稍后再试', TIMEOUT:'请求超时，请重新获取验证码或刷新状态',
+    PROVIDER_AUTH:'认证服务暂时不可用，请稍后再试', PROVIDER_CONFIG:'认证服务暂时不可用，请稍后再试',
     NETWORK:'网络连接失败，请检查网络后重试', SERVICE_UNAVAILABLE:'认证服务暂时不可用，请稍后再试',
     SEND_UNCERTAIN:'发送状态未知，请勿重复发送；收到验证码后可尝试验证，未必能通过',
     VERIFY_UNCERTAIN:'验证结果未知，请先检查登录状态，勿重复发送短信',
@@ -166,8 +167,12 @@
         } catch(error) {
           if(error?.code==='SESSION_CHANGED')throw error;
           // These ingress/admission failures are established before any paid reservation.
-          if(['IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','RELEASE_CONFIG'].includes(error?.code)) {
+          if(['IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','CANARY_LIMITED','RELEASE_CONFIG',
+              'RATE_LIMITED','BUDGET_EXCEEDED','REAUTH_REQUIRED','REAUTH_INVALID'].includes(error?.code)) {
             clearPending(challenge_id);throw error;
+          }
+          if (['PROVIDER_AUTH','PROVIDER_CONFIG','PROVIDER_RATE_LIMITED'].includes(error?.code)) {
+            clearPending(challenge_id);rememberCooldown(phone,600);throw error;
           }
           throw failure('SEND_UNCERTAIN');
         }
@@ -190,7 +195,7 @@
         if(typeof r.user_id!=='string'||r.user_id!==userId||r.identity_status!=='active'||typeof r.is_banned!=='boolean'||
           !(r.email===null||r.email===undefined||typeof r.email==='string'))throw failure('UNAUTHORIZED');
         return r;},
-      async authorizeDelete(reauth_token){if(typeof reauth_token!=='string'||!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(reauth_token))throw failure('INVALID_REQUEST');const r=await request('/v1/phone/delete-authorize',{reauth_token,operation_id:global.crypto.randomUUID()});
+      async authorizeDelete(reauth_token, operation_id=global.crypto.randomUUID()){if(typeof reauth_token!=='string'||!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(reauth_token))throw failure('INVALID_REQUEST');const r=await request('/v1/phone/delete-authorize',{reauth_token,operation_id});
         if(r.ok!==true||typeof r.deletion_job_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(r.deletion_job_id)||
           typeof r.deletion_token!=='string'||!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(r.deletion_token)||r.expires_in!==600)throw failure('SERVICE_UNAVAILABLE');
         return r;},

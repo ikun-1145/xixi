@@ -50,7 +50,7 @@ export async function prepareStandalonePhoneWorker(output) {
   const config = JSON.parse(await readFile(resolve(project,'workers/phone-auth/wrangler.jsonc'),'utf8'));
   // Release switches live only in the deployed environment (kept by keep_vars);
   // declaring them here would silently overwrite production on deploy.
-  const managed = Object.keys(config.vars || {}).filter(name => /_ENABLED$|^PHONE_RELEASE_MODE$|_POLICY$/.test(name));
+  const managed = Object.keys(config.vars || {}).filter(name => /_ENABLED$|^PHONE_RELEASE_MODE$|_POLICY$|^PHONE_SMS_(?:PROVIDER|PUBLIC_BUDGET|ALIYUN_CANARY_PHONE)$/.test(name));
   if (config.keep_vars !== true || managed.length) throw Error('Deploy config must not override release switches: ' + managed.join(','));
   config.main = 'worker.mjs';
   await mkdir(output,{mode:0o700});

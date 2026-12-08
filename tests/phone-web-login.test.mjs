@@ -64,7 +64,7 @@ test('BFCache return preserves uncertain SMS and blocks another send',async t=>{
  assert.equal(d.querySelector('#sendPhoneCodeBtn').disabled,true);assert.equal(d.querySelector('#phoneCodeInput').value,'');finish(Response.json({success:true,challenge_id:'old',expires_in:300,retry_after:600}));await flush();assert.equal(d.querySelector('#loginMsg').textContent,'');
 });
 
-test('phone entry release flag defaults closed and cannot switch away from email',t=>{
+test('disabled phone entry and cannot switch away from email',t=>{
  const h=harness({phoneEnabled:false});t.after(()=>h.dom.window.close());const d=h.w.document;
  assert.equal(d.querySelector('meta[name="sunland-turnstile-sitekey"]').content,'0x4AAAAAAC_W2Wj2YdkrQiMf');assert.equal(d.querySelector('#phoneLoginTab').closest('.phone-tabs').hidden,true);d.querySelector('#phoneLoginTab').click();assert.equal(d.querySelector('#phoneLoginFields').hidden,true);assert.equal(d.querySelector('#emailLoginField').hidden,false);
 });
@@ -99,10 +99,10 @@ test('real language catalog translates phone login labels and authentication err
  assert.notEqual(h.w.SunlandPhoneAuth.errorText({code:'CODE_INVALID'}),'验证码错误或已过期，请重新获取');
 });
 
-test('deployed default ignores legacy phone selection and keeps the email flow and return target',async t=>{
+test('emergency-disabled phone entry ignores URL overrides and preserves email login',async t=>{
  const url='https://sunland.dev/login?return=copilot.html&mode=phone&sunland-phone-ui-enabled=true#register';
  for(let load=0;load<2;load++){
-  const {dom,w,calls,phoneClients}=harness({phoneEnabled:null,unified:true,url});t.after(()=>dom.window.close());
+  const {dom,w,calls,phoneClients}=harness({phoneEnabled:false,unified:true,url});t.after(()=>dom.window.close());
   const doc=w.document;
   w.history.replaceState({loginMode:'phone'},'');
   w.dispatchEvent(new w.PageTransitionEvent('pageshow',{persisted:true}));

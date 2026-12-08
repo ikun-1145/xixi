@@ -714,3 +714,48 @@ test('relay template stays login-only: deletion reauthentication SMS is never se
   for (const purpose of ['reauth', 'bind', 'change', 'unbind']) await assert.rejects(h.send(phone, purpose, auth), { code: 'IDENTITY_DISABLED' });
   assert.equal(h.messages.length, 0);
 });
+
+test('public PNVS canary routes only the configured number and keeps relay checks valid', async () => {
+  const h = await fixture({ PHONE_RELEASE_MODE: 'public' });
+  const oldRelay = await h.send('13900000000');
+  const oldCode = h.messages.at(-1).code;
+  h.env.PHONE_SMS_ALIYUN_CANARY_PHONE = phone;
+  h.env.PHONE_SMS_PUBLIC_BUDGET = JSON.stringify({
+    aliyunUnitCostMicros: 60000, dailyBudgetMicros: 6000000, monthlyBudgetMicros: 30000000,
+  });
+  h.rebuild();
+  const pnvs = await h.send(phone);
+  assert.equal(h.row(pnvs.challenge_id).provider, 'aliyun');
+  assert.equal(h.row(pnvs.challenge_id).scheme, null);
+  assert.equal(h.row((await h.send('13700000000')).challenge_id).provider, 'relay');
+  assert.equal((await h.check(oldRelay, oldCode, 'login', context, '13900000000')).verified, true);
+  assert.equal((await h.check(pnvs, '012345')).verified, true);
+  await assert.rejects(h.check(pnvs, '012345'), { code: 'CHALLENGE_USED' });
+});
+
+test('public monthly budget is atomic, survives restart and resets at UTC+8 month boundary', async () => {
+  const h = await fixture({ PHONE_RELEASE_MODE: 'public', PHONE_SMS_PUBLIC_BUDGET: JSON.stringify({
+    aliyunUnitCostMicros: 60000, dailyBudgetMicros: 21, monthlyBudgetMicros: 21,
+  }) });
+  h.now = Date.parse('2026-12-30T15:59:00Z');
+  h.reply = async () => { throw Error('synthetic unknown provider outcome'); };
+  await assert.rejects(h.send(), { code: 'UPSTREAM_UNAVAILABLE' });
+  h.reply = undefined;
+  const numbers = ['13900000000', '13900000001', '13900000002'];
+  const results = await Promise.allSettled(numbers.map(number => h.send(number)));
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 2);
+  assert.equal(results.find(result => result.status === 'rejected').reason.code, 'BUDGET_EXCEEDED');
+  assert.deepEqual(h.storage.data.get('sms-budget:2026-12'), {
+    reserved: 3, reservedMicros: 21, accepted: 2, rejected: 0, unknown: 1,
+  });
+  h.now += 60000;
+  h.rebuild();
+  await assert.rejects(h.send('13700000000'), { code: 'BUDGET_EXCEEDED' });
+  assert.equal(h.storage.data.get(LEDGER_KEY).dayCount, 0);
+  h.now += 86400000;
+  h.rebuild();
+  await h.send('13700000000');
+  assert.equal(h.storage.data.get('sms-budget:2026-12').reservedMicros, 21);
+  assert.equal(h.storage.data.get('sms-budget:2027-01').reservedMicros, 7);
+  assert.equal(h.storage.data.get(LEDGER_KEY).totalMicros, 28);
+});

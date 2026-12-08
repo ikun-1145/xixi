@@ -268,3 +268,24 @@ test('signing rejects unencodable query input and header injection with fixed er
     await assert.rejects(signAcs3Request({ ...args, ...changes }), codeIs('SMS_CONFIG', 503));
   }
 });
+
+test('PNVS maps server purposes and uses the default scheme on both calls', async () => {
+  const calls = [];
+  const client = new DypnsapiClient(env(), { fetchImpl: async url => {
+    const query = new URL(url).searchParams;
+    calls.push(query);
+    return success({ Model: { VerifyResult: 'PASS', OutId: query.get('OutId') } });
+  } });
+  const request = { phone: input.phone, outId: input.outId };
+  const purposes = { login: '100001', bind: '100004', change: '100002', unbind: '100005', reauth: '100005' };
+  for (const [purpose, template] of Object.entries(purposes)) {
+    await client.send({ ...request, purpose, TemplateCode: 'overridden-by-client' });
+    assert.equal(calls.at(-1).get('TemplateCode'), template);
+  }
+  await assert.rejects(client.send({ ...request, purpose: 'reset' }), codeIs('INVALID_REQUEST', 400));
+  await client.check({ ...request, code: '123456' });
+  assert.ok(calls.every(query => !query.has('SchemeName') && query.get('OutId') === request.outId));
+  const mismatch = new DypnsapiClient(env(), { fetchImpl: async () =>
+    success({ Model: { VerifyResult: 'PASS', OutId: 'another-challenge' } }) });
+  await assert.rejects(mismatch.check({ ...request, code: '123456' }), codeIs('CODE_INVALID', 400));
+});

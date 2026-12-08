@@ -16,6 +16,24 @@ const DAY = 86400000;
 const dayNumber = (now, schema) => Math.floor((now + (schema === 2 ? 8 * 3600000 : 0)) / DAY);
 const TTL = 300000;
 const LOCK = 600000;
+const UTC_PLUS_8 = 8 * 3600000;
+const monthKey = now => `sms-budget:${new Date(now + UTC_PLUS_8).toISOString().slice(0, 7)}`;
+const budgetFields = ['aliyunUnitCostMicros', 'dailyBudgetMicros', 'monthlyBudgetMicros'];
+
+function publicBudget(env) {
+  if (env.PHONE_SMS_PUBLIC_BUDGET === undefined) return null;
+  let budget;
+  try { budget = JSON.parse(env.PHONE_SMS_PUBLIC_BUDGET); } catch { fail('SMS_CONFIG', 503); }
+  if (!budget || budgetFields.some(key => !positive(budget[key]))) fail('SMS_CONFIG', 503);
+  return budget;
+}
+
+function readSmsBudget(value) {
+  if (value === undefined) return { reserved: 0, reservedMicros: 0, accepted: 0, rejected: 0, unknown: 0 };
+  if (!value || !['reserved', 'reservedMicros', 'accepted', 'rejected', 'unknown'].every(key => nonnegative(value[key])) ||
+      value.accepted + value.rejected + value.unknown > value.reserved) fail('SERVICE_UNAVAILABLE', 503);
+  return value;
+}
 // The SMS code still expires after TTL; only the post-verification proof lasts longer.
 const PROOF_TTL = 600000;
 const PURPOSES = Object.freeze({ login: 'sl-login-v1', bind: 'sl-bind-v1', change: 'sl-change-v1',
@@ -225,7 +243,13 @@ export class PhoneAuthCoordinator {
   async send(input, context) {
     // Reject unconfirmed template use before touching the ledger or Turnstile.
     requireSmsEnabled(this.env);
-    if (smsProvider(this.env) === 'relay') requireRelayTemplatePurpose(this.env, input?.purpose);
+    const preferredProvider = smsProvider(this.env);
+    const canaryPhone = this.env.PHONE_SMS_ALIYUN_CANARY_PHONE;
+    if (canaryPhone !== undefined && !/^1[3-9]\d{9}$/.test(canaryPhone)) fail('SMS_CONFIG', 503);
+    const provider = preferredProvider === 'relay' && canaryPhone !== undefined && input?.purpose === 'login' &&
+      typeof input.phone === 'string' && input.phone.replace(/^\+86/, '') === canaryPhone ? 'aliyun' : preferredProvider;
+    if (provider === 'relay') requireRelayTemplatePurpose(this.env, input?.purpose);
+    const budget = publicBudget(this.env);
     let extraFingerprint;
     if (this.env.PHONE_LOGIN_EXTRA_CANARY_ENABLED === 'true') {
       const policy = settings(this.env), release = releasePolicy(this.env);
@@ -240,7 +264,6 @@ export class PhoneAuthCoordinator {
     }
     const prepared = await this.prepare(input, context, 'send', extraFingerprint);
     const { phone, ip, phoneHash, ipHash, principalHash, policy } = prepared;
-    const provider = smsProvider(this.env);
     const relay = provider === 'relay' ? new SmsRelayClient(this.env, { fetchImpl: this.fetchImpl }) : null;
     if (relay && !['login', 'reauth'].includes(input.purpose) &&
         !(this.env.PHONE_ACCOUNT_MANAGEMENT_ENABLED === 'true' && ['bind', 'change'].includes(input.purpose))) fail('INVALID_REQUEST');
@@ -261,7 +284,9 @@ export class PhoneAuthCoordinator {
     const challengeKey = `t:challenge:${id}`;
     const code = relay ? randomCode() : undefined;
     const otpMac = relay ? await digest(this.env.PHONE_AUTH_HMAC_KEY, 'sms-relay-otp:v1', otpValue(id, phoneHash, input.purpose, code)) : undefined;
-    const challenge = { schema: 1, provider, ...(relay ? { otpMac } : {}), phoneHash, principalHash, purpose: input.purpose, status: 'sending',
+    // New PNVS requests use the account's default scheme. Existing records
+    // without a scheme marker still use the original purpose-specific value.
+    const challenge = { schema: 1, provider, ...(relay ? { otpMac } : { scheme: null }), phoneHash, principalHash, purpose: input.purpose, status: 'sending',
       attempts: 0, expiresAt: now + TTL, deleteAfter: now + LOCK * 2 };
     const reservedAt = await this.transaction(async tx => {
       const now = this.now();
@@ -295,21 +320,31 @@ export class PhoneAuthCoordinator {
       const phoneCount = p?.day === account.day ? p.count : 0;
       const ipCount = i?.day === account.day ? i.count : 0;
       if (phoneCount >= policy.perPhoneDaily + Number(extra) || ipCount >= policy.perIpDaily + Number(extra)) fail('RATE_LIMITED', 429);
+      const budgetKey = account.schema === 2 && budget ? monthKey(now) : null;
+      const unitCost = budgetKey && provider === 'aliyun' ? budget.aliyunUnitCostMicros : policy.unitCostMicros;
       let temporary;
       if (account.dayCount >= policy.dailyLimit + Number(extra)) {
-        if (account.schema !== 2 || extra) fail('BUDGET_EXCEEDED', 429);
+        if (budgetKey || account.schema !== 2 || extra) fail('BUDGET_EXCEEDED', 429);
         temporary = await this.temporaryQuota(tx, account, policy, now);
         if (temporary.used >= TEMPORARY_LIMIT) fail('BUDGET_EXCEEDED', 429);
       }
       if (account.schema === 1 &&
           (account.totalMicros > policy.totalBudgetMicros + Number(extra) * policy.unitCostMicros - policy.unitCostMicros ||
           account.dayMicros > policy.dailyBudgetMicros + Number(extra) * policy.unitCostMicros - policy.unitCostMicros)) fail('BUDGET_EXCEEDED', 429);
-      if (!Number.isSafeInteger(account.totalMicros + policy.unitCostMicros) || !Number.isSafeInteger(account.dayMicros + policy.unitCostMicros)) fail('SERVICE_UNAVAILABLE', 503);
+      if (budgetKey) {
+        const month = readSmsBudget(await tx.get(budgetKey));
+        if (account.dayMicros > budget.dailyBudgetMicros - unitCost ||
+            month.reservedMicros > budget.monthlyBudgetMicros - unitCost) fail('BUDGET_EXCEEDED', 429);
+        month.reserved++;
+        month.reservedMicros += unitCost;
+        await tx.put(budgetKey, month);
+      }
+      if (!Number.isSafeInteger(account.totalMicros + unitCost) || !Number.isSafeInteger(account.dayMicros + unitCost)) fail('SERVICE_UNAVAILABLE', 503);
       if (temporary) {
         temporary.used++;
         await tx.put(TEMPORARY_KEY, temporary);
       } else account.dayCount++;
-      account.dayMicros += policy.unitCostMicros; account.totalMicros += policy.unitCostMicros;
+      account.dayMicros += unitCost; account.totalMicros += unitCost;
       if (extra) await tx.put(EXTRA_LOGIN_KEY, {schema:1,used:1});
       else if (release.mode === 'canary') account.testReserved++;
       await tx.put(LEDGER_KEY, account);
@@ -317,12 +352,20 @@ export class PhoneAuthCoordinator {
         challengeId: id, quarantined: true });
       await tx.put(ipKey, { day: account.day, count: ipCount + 1, deleteAfter: now + DAY * 2 });
       await tx.put(challengeKey, { ...challenge, expiresAt: now + TTL, deleteAfter: now + LOCK * 2 });
-      return now;
+      return { now, budgetKey };
     });
+
+    const deferredOutcome = async (tx, outcome) => {
+      if (reservedAt.budgetKey) {
+        const month = readSmsBudget(await tx.get(reservedAt.budgetKey));
+        month[outcome]++;
+        await tx.put(reservedAt.budgetKey, readSmsBudget(month));
+      }
+    };
 
     try {
       if (relay) await relay.send({ phone, code, purpose: input.purpose });
-      else await new DypnsapiClient(this.env, { fetchImpl: this.fetchImpl, now: this.now }).send({ phone, scheme: PURPOSES[input.purpose], outId: id });
+      else await new DypnsapiClient(this.env, { fetchImpl: this.fetchImpl, now: this.now }).send({ phone, purpose: input.purpose, outId: id });
     } catch (error) {
       await this.transaction(async tx => {
         await this.account(tx, this.now());
@@ -331,12 +374,14 @@ export class PhoneAuthCoordinator {
         saved.status = 'failed';
         await tx.put(challengeKey, saved);
         if (['PROVIDER_RATE_LIMITED', 'PROVIDER_AUTH', 'PROVIDER_CONFIG', 'SMS_CONFIG', 'INVALID_REQUEST'].includes(error?.code)) {
+          await deferredOutcome(tx, 'rejected');
           const locked = await tx.get(phoneKey);
           if (!locked || locked.challengeId !== id) fail('SERVICE_UNAVAILABLE', 503);
           locked.quarantined = false;
-          locked.deleteAfter = reservedAt + DAY * 2;
+          locked.deleteAfter = reservedAt.now + DAY * 2;
           await tx.put(phoneKey, locked);
         } else {
+          await deferredOutcome(tx, 'unknown');
           // An aborted request need not mean supplier cancellation. Quarantine
           // until separately reviewed recovery; do not guess its processing TTL.
           const locked = await tx.get(phoneKey);
@@ -353,15 +398,16 @@ export class PhoneAuthCoordinator {
       const saved = await tx.get(challengeKey);
       if (!saved || saved.status !== 'sending') fail('SERVICE_UNAVAILABLE', 503);
       if (saved.expiresAt <= this.now()) fail('CHALLENGE_EXPIRED');
+      await deferredOutcome(tx, 'accepted');
       saved.status = 'sent'; await tx.put(challengeKey, saved);
       const locked = await tx.get(phoneKey);
       if (!locked || locked.challengeId !== id) fail('SERVICE_UNAVAILABLE', 503);
       locked.quarantined = false;
-      locked.deleteAfter = reservedAt + DAY * 2;
+      locked.deleteAfter = reservedAt.now + DAY * 2;
       await tx.put(phoneKey, locked);
     });
-    return { success: true, challenge_id: id, expires_in: Math.floor((reservedAt + TTL - this.now()) / 1000),
-      retry_after: Math.ceil((reservedAt + LOCK - this.now()) / 1000) };
+    return { success: true, challenge_id: id, expires_in: Math.floor((reservedAt.now + TTL - this.now()) / 1000),
+      retry_after: Math.ceil((reservedAt.now + LOCK - this.now()) / 1000) };
   }
 
   async check(input, context, unified) {
@@ -394,7 +440,8 @@ export class PhoneAuthCoordinator {
           (provider === 'relay' && (typeof c.otpMac !== 'string' || !/^[0-9a-f]{64}$/.test(c.otpMac)))) fail('SERVICE_UNAVAILABLE', 503);
       c.status = 'verifying'; c.attempts++;
       await tx.put(key, c);
-      return { count: c.attempts, provider, otpMac: c.otpMac };
+      return { count: c.attempts, provider, otpMac: c.otpMac,
+        scheme: c.scheme === null ? undefined : PURPOSES[c.purpose] };
     });
     if (attempt.recovered) return { success:true, verified:true };
     let providerError;
@@ -404,7 +451,7 @@ export class PhoneAuthCoordinator {
           otpValue(input.challenge_id, phoneHash, input.purpose, input.code))) fail('CODE_INVALID');
       } else {
         await new DypnsapiClient(this.env, { fetchImpl: this.fetchImpl, now: this.now }).check({
-          phone, scheme: PURPOSES[input.purpose], outId: input.challenge_id, code: input.code });
+          phone, scheme: attempt.scheme, outId: input.challenge_id, code: input.code });
       }
     } catch (error) { providerError = error; }
     const expired = await this.transaction(async tx => {
@@ -604,6 +651,11 @@ export class PhoneAuthCoordinator {
           return { success: true, state: 'ready', schema: account.schema, enabled: account.enabled, mode: policy.mode,
             test_reserved: account.testReserved, total_micros: account.totalMicros,
             day_count: account.dayCount, day_micros: account.dayMicros,
+            ...(account.schema === 2 && publicBudget(this.env) ? {
+              sms_month: monthKey(now).slice('sms-budget:'.length),
+              sms_month_reservations: readSmsBudget(await tx.get(monthKey(now))),
+              delivery_count: null, billed_micros: null,
+            } : {}),
             temporary_limit: temporaryLimit, temporary_used: temporaryUsed };
         });
         return Response.json(output, { headers: { 'Cache-Control': 'no-store' } });

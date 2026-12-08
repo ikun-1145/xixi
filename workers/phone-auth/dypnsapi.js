@@ -1,6 +1,8 @@
 import { PhoneAuthError, requireSmsEnabled } from './errors.js';
 import { requestJson } from './http.js';
 
+const TEMPLATES = Object.freeze({ bind: '100004', change: '100002', unbind: '100005', reauth: '100005' });
+
 const encoder = new TextEncoder();
 const hex = (bytes) => Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
 const encode = (value) => encodeURIComponent(String(value)).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -66,7 +68,7 @@ function validate(input, check = false) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new PhoneAuthError('INVALID_REQUEST', 400);
   const { phone, scheme, outId, code } = input;
   if (typeof phone !== 'string' || !/^1[3-9]\d{9}$/.test(phone) ||
-      !nonempty(scheme, 20) || !nonempty(outId, 128) || !/^[A-Za-z0-9_-]+$/.test(outId) ||
+      (scheme !== undefined && !nonempty(scheme, 20)) || !nonempty(outId, 128) || !/^[A-Za-z0-9_-]+$/.test(outId) ||
       (check && (typeof code !== 'string' || !/^\d{6}$/.test(code)))) {
     throw new PhoneAuthError('INVALID_REQUEST', 400);
   }
@@ -100,9 +102,15 @@ export class DypnsapiClient {
   async send(input) {
     const { timeout } = configuration(this.env);
     validate(input);
+    const { purpose } = input;
+    if (purpose !== undefined && purpose !== 'login' && !Object.hasOwn(TEMPLATES, purpose)) {
+      throw new PhoneAuthError('INVALID_REQUEST', 400);
+    }
     await this.#call('SendSmsVerifyCode', {
-      CountryCode: '86', PhoneNumber: input.phone, SchemeName: input.scheme, OutId: input.outId,
-      SignName: this.env.PHONE_SMS_SIGN_NAME, TemplateCode: this.env.PHONE_SMS_TEMPLATE_CODE,
+      CountryCode: '86', PhoneNumber: input.phone, OutId: input.outId,
+      ...(input.scheme === undefined ? {} : { SchemeName: input.scheme }),
+      SignName: this.env.PHONE_SMS_SIGN_NAME,
+      TemplateCode: Object.hasOwn(TEMPLATES, purpose) ? TEMPLATES[purpose] : this.env.PHONE_SMS_TEMPLATE_CODE,
       TemplateParam: JSON.stringify({ code: '##code##', min: '5' }), CodeLength: 6, CodeType: 1,
       ValidTime: 300, Interval: 60, DuplicatePolicy: 1, ReturnVerifyCode: false, AutoRetry: 0,
     }, timeout);
@@ -113,9 +121,11 @@ export class DypnsapiClient {
     const { timeout } = configuration(this.env);
     validate(input, true);
     const data = await this.#call('CheckSmsVerifyCode', {
-      CountryCode: '86', PhoneNumber: input.phone, SchemeName: input.scheme, OutId: input.outId, VerifyCode: input.code,
+      CountryCode: '86', PhoneNumber: input.phone, OutId: input.outId, VerifyCode: input.code,
+      ...(input.scheme === undefined ? {} : { SchemeName: input.scheme }),
     }, timeout);
-    if (data.Model?.VerifyResult !== 'PASS') throw new PhoneAuthError('CODE_INVALID', 400);
+    if (data.Model?.VerifyResult !== 'PASS' ||
+        (data.Model.OutId !== undefined && data.Model.OutId !== input.outId)) throw new PhoneAuthError('CODE_INVALID', 400);
     return { verified: true };
   }
 
