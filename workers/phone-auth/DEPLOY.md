@@ -14,7 +14,7 @@
 
 ## GeeTest 人机验证切换
 
-- Web 和 Flutter 复用邮箱验证码的 GeeTest v4，手机号发码请求改用 `geetest_token`。启用手机号候选版本前，给独立 Worker 绑定与邮箱登录同款的 `GEETEST_ID` 及 `GEETEST_SERVER_KEY`，再显式设置 `PHONE_CAPTCHA_PROVIDER=geetest`。服务端只接受所设供应商的凭据，配置缺失时停止发码。
+- Web 和 Flutter 复用邮箱验证码的 GeeTest v4，手机号发码请求改用 `geetest_token`。启用手机号候选版本前，给独立 Worker 绑定与邮箱登录同款的 `GEETEST_ID` 及 GeeTest 服务端 Secret（`GEETEST_SERVER_KEY` 或现有别名 `GEETEST_KEY`），再显式设置 `PHONE_CAPTCHA_PROVIDER=geetest`。服务端只接受所设供应商的凭据，配置缺失时停止发码。
 - GeeTest 二次校验在原 DO 内执行。按 `lot_number` 记录短期一次性凭据，表单重排、换号码和并发请求都不能重用。验证码、预算和 Relay/PNVS 路由沿用原账本。
 - 先部署验证配置齐全的单号码候选，再以真实交互验收，随后发布 Web。保留此前的 Worker 和客户端版本配对作为回滚目标。
 

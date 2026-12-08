@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import { PhoneAuthCoordinator, LEDGER_KEY, SINGLETON_NAME } from '../workers/phone-auth/coordinator.js';
 import { sendPhoneCode, checkPhoneCode } from '../workers/phone-auth/service.js';
+import { geetestConfig } from '../workers/phone-auth/geetest.js';
 
 mock.method(globalThis, 'fetch', async () => { throw new Error('Live network is forbidden in SMS tests'); });
 const contract = JSON.parse(readFileSync(new URL('../docs/full-stack-development/requirements/mainland-phone-auth/phase-1-contract.schema.json', import.meta.url)));
@@ -89,7 +90,7 @@ function harness(overrides = {}) {
       assert.equal(parsed.pathname, '/validate');
       assert.equal(parsed.searchParams.get('captcha_id'), env.GEETEST_ID);
       const form = new URLSearchParams(options.body);
-      const signed = createHmac('sha256', env.GEETEST_SERVER_KEY).update(form.get('lot_number')).digest('hex');
+      const signed = createHmac('sha256', env.GEETEST_SERVER_KEY || env.GEETEST_KEY).update(form.get('lot_number')).digest('hex');
       assert.equal(form.get('sign_token'), signed);
       return Response.json({ result: 'success', ...h.captcha });
     }
@@ -380,4 +381,16 @@ test('GeeTest validates server-side and claims one lot across encodings and reci
     geetest_token: JSON.stringify({ ...token, lot_number: 'rejected-lot' }) }), 'CAPTCHA_FAILED');
   assert.deepEqual(h.calls, ['geetest', 'SendSmsVerifyCode', 'geetest']);
   assert.equal(h.storage.data.get(LEDGER_KEY).dayCount, 1);
+});
+
+test('GeeTest accepts the email login key alias and prefers the canonical key', async () => {
+  const config = { GEETEST_ID: 'f'.repeat(32), GEETEST_KEY: 'fixture-alias' };
+  assert.equal(geetestConfig(config).key, 'fixture-alias');
+  assert.equal(geetestConfig({ ...config, GEETEST_SERVER_KEY: 'fixture-canonical' }).key, 'fixture-canonical');
+  assert.throws(() => geetestConfig({ ...config, GEETEST_KEY: '   ' }), { code: 'SMS_CONFIG' });
+  const h = harness({ ...config, PHONE_CAPTCHA_PROVIDER: 'geetest', TURNSTILE_SECRET: undefined });
+  await h.sendCode({ phone, purpose: 'login', geetest_token: JSON.stringify({
+    lot_number: 'fixture-alias-lot', captcha_output: 'output', pass_token: 'pass', gen_time: String(START / 1000),
+  }) });
+  assert.deepEqual(h.calls, ['geetest', 'SendSmsVerifyCode']);
 });

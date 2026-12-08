@@ -17,7 +17,8 @@ export function parseGeeTest(token) {
 }
 
 export function geetestConfig(env) {
-  const key = typeof env.GEETEST_SERVER_KEY === 'string' ? env.GEETEST_SERVER_KEY.trim() : '';
+  const key = [env.GEETEST_SERVER_KEY, env.GEETEST_KEY]
+    .find(value => typeof value === 'string' && value.trim())?.trim();
   if (!key || typeof env.GEETEST_ID !== 'string' || !/^[0-9a-f]{32}$/i.test(env.GEETEST_ID)) {
     throw new PhoneAuthError('SMS_CONFIG', 503);
   }
