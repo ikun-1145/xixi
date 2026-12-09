@@ -1,3 +1,5 @@
+import { WorkerEntrypoint } from 'cloudflare:workers';
+import { lookupAdminPhone } from './identity.js';
 import { getUserFromRequest, getUserStatus, accountStatusRejection, applicationSigningSecret,
   signJWT, callIdentityRpc, readJsonBodyWithLimit, json } from 'sunland-production-auth-helpers';
 import { createPhoneAuthWorker } from './routes.js';
@@ -7,6 +9,18 @@ import { turnstileProbe } from './turnstile-probe.js';
 import { createEmailOtp } from 'sunland-phone-email-otp';
 import { sendPhoneReauthEmail } from './email-reauth.js';
 export { PhoneAuthCoordinator } from './coordinator.js';
+export class AdminPhoneLookup extends WorkerEntrypoint {
+  async fetch() { return new Response(null, { status: 404 }); }
+
+  async lookup(phone) {
+    try {
+      return await lookupAdminPhone(this.env, phone);
+    } catch {
+      return { unavailable: true };
+    }
+  }
+}
+
 const hooks = { getUserFromRequest, getUserStatus, accountStatusRejection, applicationSigningSecret,
   signJWT, callIdentityRpc, readJsonBodyWithLimit, json, createEmailOtp, sendPhoneReauthEmail };
 const worker = createPhoneAuthWorker({ fetch(request, env) {
