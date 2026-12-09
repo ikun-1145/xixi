@@ -5,8 +5,10 @@ import { validatePhoneEmailConfig } from './email-reauth.js';
 import { phoneCaptchaField } from './geetest.js';
 
 const PREFIX = '/v1/phone/';
-const ROUTES = new Set(['send-code', 'verify-code', 'unified/verify', 'unified/email/send', 'unified/register', 'unified/register-phone', 'status', 'reauth/email/send', 'reauth/email', 'reauth/phone', 'bind', 'change', 'unbind', 'delete-authorize']);
-const ACTIONS = new Set(['bind', 'change', 'unbind', 'delete']);
+const ROUTES = new Set(['send-code', 'verify-code', 'unified/verify', 'unified/email/send', 'unified/register', 'unified/register-phone', 'status', 'reauth/email/send', 'reauth/email', 'reauth/phone', 'bind', 'change', 'unbind', 'delete-authorize', 'bind-email/send', 'bind-email']);
+const ACTIONS = new Set(['bind', 'change', 'unbind', 'delete', 'bind-email']);
+const reauthPurpose = action => action === 'delete' ? 'delete-reauth' :
+  action === 'bind-email' ? 'bind-email-reauth' : 'reauth';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invalid = () => { throw new PhoneAuthError('INVALID_REQUEST'); };
 function fields(input, required, optional = []) {
@@ -56,10 +58,10 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
         // The configured relay template only covers registration and login.
         // Keep account management and reauthentication closed even if a
         // separate feature switch is accidentally enabled.
-        if (env?.PHONE_SMS_PROVIDER === 'relay' && ['reauth/email/send', 'reauth/email', 'reauth/phone', 'bind', 'change', 'unbind'].includes(route))
+        if (env?.PHONE_SMS_PROVIDER === 'relay' && ['reauth/email/send', 'reauth/email', 'reauth/phone', 'bind', 'change', 'unbind', 'bind-email/send', 'bind-email'].includes(route))
           throw new PhoneAuthError('IDENTITY_DISABLED', 503);
         const managementEnabled = !loginOnly || env?.PHONE_ACCOUNT_MANAGEMENT_ENABLED === 'true';
-        if (!managementEnabled && ['reauth/email/send', 'reauth/email', 'bind', 'change', 'unbind'].includes(route)) throw new PhoneAuthError('IDENTITY_DISABLED', 503);
+        if (!managementEnabled && ['reauth/email/send', 'reauth/email', 'bind', 'change', 'unbind', 'bind-email/send', 'bind-email'].includes(route)) throw new PhoneAuthError('IDENTITY_DISABLED', 503);
         if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) invalid();
         const parsed = await hooks.readJsonBodyWithLimit(request, 8192);
         if (parsed?.error) throw new PhoneAuthError('INVALID_REQUEST', parsed.error === 'too_large' ? 413 : 400);
@@ -153,7 +155,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
 
         if (route === 'send-code') {
           const captchaField = phoneCaptchaField(env);
-          fields(input, ['phone', 'purpose', captchaField], ['reauth_token', 'challenge_id', 'email', 'operation_id']);
+          fields(input, ['phone', 'purpose', captchaField], ['reauth_token', 'challenge_id', 'email', 'operation_id', 'action']);
           const registration = Object.hasOwn(input, 'email') || Object.hasOwn(input, 'operation_id');
           let registrationOtp, registrationPhoneHash;
           if (registration) {
@@ -169,15 +171,18 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           // Relay sends must remain recoverable even from an old cached login page.
           if (loginOnly && env?.PHONE_SMS_PROVIDER === 'relay' && !Object.hasOwn(input, 'challenge_id')) invalid();
           if (Object.hasOwn(input, 'challenge_id')) operationId(input.challenge_id);
-          if (!managementEnabled && !['login', 'reauth'].includes(input.purpose)) throw new PhoneAuthError('IDENTITY_DISABLED', 503);
-          if (!['login', 'bind', 'change', 'reauth'].includes(input.purpose) ||
+          if (input.purpose === 'bind-email-reauth' || (Object.hasOwn(input, 'action') &&
+              !(input.purpose === 'reauth' && input.action === 'bind-email') &&
+              !(input.purpose === 'delete-reauth' && input.action === 'delete'))) invalid();
+          const smsPurpose = input.purpose === 'reauth' && input.action === 'bind-email'
+            ? reauthPurpose('bind-email') : input.purpose;
+          if (!managementEnabled && !['login', 'reauth', 'delete-reauth'].includes(smsPurpose)) throw new PhoneAuthError('IDENTITY_DISABLED', 503);
+          if (!['login', 'bind', 'change', 'reauth', 'bind-email-reauth', 'delete-reauth'].includes(smsPurpose) ||
               typeof input[captchaField] !== 'string' || !input[captchaField].length || input[captchaField].length > 4096) invalid();
           let trusted = { ip: ingressIp(request) };
-          if (input.purpose === 'reauth') {
+          if (['reauth', 'bind-email-reauth', 'delete-reauth'].includes(smsPurpose)) {
             if (input.reauth_token !== undefined) invalid();
-            // Banned active users may prove ownership solely to delete. The
-            // requested grant action is checked again by the reauth endpoints.
-            const auth = await authenticated('account_delete');
+            const auth = await authenticated(smsPurpose === 'delete-reauth' ? 'account_delete' : 'protected');
             await currentPhone(auth, input.phone);
             trusted = { ...context(auth), reauthentication: true };
           } else if (input.purpose !== 'login') {
@@ -186,7 +191,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             const grant = await recent(auth, input.purpose);
             trusted = { ...context(auth), reauthenticatedAt: grant.issued_at };
           } else if (input.reauth_token !== undefined) invalid();
-          const sent = await sms.sendPhoneCode(env, { phone: input.phone, purpose: input.purpose, [captchaField]: input[captchaField],
+          const sent = await sms.sendPhoneCode(env, { phone: input.phone, purpose: smsPurpose, [captchaField]: input[captchaField],
             ...(Object.hasOwn(input, 'challenge_id') ? { challenge_id: input.challenge_id } : {}) }, trusted);
           if (registration) {
             await hooks.sendPhoneReauthEmail({ env, email: input.email, otp: registrationOtp, bindCode: value => JSON.stringify([value, registrationPhoneHash, input.challenge_id, input.operation_id]) });
@@ -220,11 +225,15 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           fields(input, []);
           const auth = await authenticated();
           const current = await identity.status(auth.userId);
-          return respond({ bound: Boolean(current.phone_hash), phone: current.masked_phone, has_email: typeof current.email === 'string' && Boolean(current.email.trim()) });
+          const email = typeof current.email === 'string' && current.email.trim() ? current.email : null;
+          const response = respond({ bound: Boolean(current.phone_hash), phone: current.masked_phone, has_email: email !== null, email });
+          response.headers.set('Cache-Control', 'no-store');
+          return response;
         }
         if (route === 'reauth/email/send') {
           if (!loginOnly || env?.PHONE_EMAIL_REAUTH_ENABLED !== 'true' || typeof hooks.sendPhoneReauthEmail !== 'function' || typeof hooks.createEmailOtp !== 'function') throw new PhoneAuthError('IDENTITY_DISABLED', 503);
           fields(input, ['action']); action(input.action);
+          if (input.action === 'bind-email') invalid();
           const auth = await authenticated(input.action === 'delete' ? 'account_delete' : 'protected');
           const current = await identity.status(auth.userId);
           if (typeof current.email !== 'string' || !/^\S+@\S+\.\S+$/.test(current.email.trim()) || current.email.trim().length > 254) throw new PhoneAuthError('ALTERNATIVE_LOGIN_REQUIRED', 403);
@@ -241,6 +250,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           const auth = await authenticated(input.action === 'delete' ? 'account_delete' : 'protected');
           let subject;
           if (email) {
+            if (input.action === 'bind-email') invalid();
             const current = await identity.status(auth.userId);
             if (typeof current.email !== 'string' || !current.email.trim()) throw new PhoneAuthError('ALTERNATIVE_LOGIN_REQUIRED', 403);
             subject = current.email;
@@ -251,10 +261,39 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           } else {
             if (input.action === 'unbind') throw new PhoneAuthError('ALTERNATIVE_LOGIN_REQUIRED', 403);
             subject = await currentPhone(auth, input.phone);
-            await sms.checkPhoneCode(env, { phone: input.phone, purpose: 'reauth', challenge_id: input.challenge_id, code: input.code }, { ...context(auth), reauthentication: true });
+            await sms.checkPhoneCode(env, { phone: input.phone, purpose: reauthPurpose(input.action), challenge_id: input.challenge_id, code: input.code }, { ...context(auth), reauthentication: true });
           }
           const grant = await identity.issueGrant({ ...auth, purpose: input.action, method: email ? 'email' : 'phone', subject });
           return respond({ reauth_token: grant.reauth_token, expires_in: grant.expires_in });
+        }
+        if (route === 'bind-email/send' || route === 'bind-email') {
+          if (env?.PHONE_EMAIL_REAUTH_ENABLED !== 'true' || typeof hooks.createEmailOtp !== 'function' ||
+              typeof hooks.sendPhoneReauthEmail !== 'function') throw new PhoneAuthError('IDENTITY_DISABLED', 503);
+          const sending = route === 'bind-email/send';
+          fields(input, sending ? ['email', 'reauth_token'] : ['email', 'code', 'reauth_token', 'operation_id']);
+          email(input.email); proof(input.reauth_token);
+          const auth = await authenticated();
+          const subjectEmail = `phone-bind:v1\0${input.email}`;
+          const secret = signingSecret(), sourceIp = ingressIp(request);
+          const bound = value => JSON.stringify([value,auth.userId,auth.sessionHash,input.reauth_token]);
+          if (sending) {
+            const grant = await recent(auth, 'bind-email');
+            if (grant.method !== 'phone') throw new PhoneAuthError('REAUTH_INVALID',403);
+            const current = await identity.status(auth.userId);
+            if (current.email !== null) throw new PhoneAuthError('EMAIL_ALREADY_BOUND',409);
+            const otp = hooks.createEmailOtp({secret,email:subjectEmail,ip:sourceIp,rpc});
+            return respond(await hooks.sendPhoneReauthEmail({env,email:input.email,otp,bindCode:bound}));
+          }
+          code(input.code); operationId(input.operation_id);
+          const subject = await otpDigest(secret,'mail',subjectEmail), ip = await otpDigest(secret,'ip',sourceIp);
+          const c = await rpc('sunland_otp',{p_action:'challenge',p_subject:subject,p_ip:ip});
+          if (c?.ok && c.payload?.code === 'THROTTLED') throw new PhoneAuthError('RATE_LIMITED',429);
+          if (c?.ok && c.payload?.code === 'INVALID') throw new PhoneAuthError('CODE_INVALID',400);
+          if (!c?.ok || c.payload?.code !== 'OK' || !UUID.test(c.payload.request_id || '')) throw new PhoneAuthError('IDENTITY_UNAVAILABLE',503);
+          const hash = await otpDigest(secret,'code',`${subjectEmail}:${c.payload.request_id}:${bound(input.code)}`);
+          await identity.bindEmail({...auth,reauthToken:input.reauth_token,email:input.email,code:input.code,operationId:input.operation_id,
+            otp:{p_subject:subject,p_ip:ip,p_request_id:c.payload.request_id,p_code_hash:hash}});
+          return respond({ok:true});
         }
         if (route === 'bind' || route === 'change') {
           fields(input, ['phone', 'challenge_id', 'code', 'reauth_token', 'operation_id']);

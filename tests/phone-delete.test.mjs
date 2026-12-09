@@ -10,7 +10,7 @@ const phoneSource=await readFile(new URL('../p/js/phone-auth.js',import.meta.url
 const jwt=claims=>`h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
-async function deletionFixture(t, { phoneOnly = false, fetchImpl } = {}) {
+async function deletionFixture(t, { phoneOnly = false, installPhone = phoneOnly, fetchImpl } = {}) {
   const {window}=new JSDOM('<button id="openAccountDeleteBtn">delete</button><dialog id="accountDeleteDialog"><button id="accountDeleteCloseBtn">close</button><div id="accountDeleteBody"></div></dialog>', {url:'https://sunland.dev/ai_settings.html',runScripts:'outside-only'});
   t.after(()=>window.close());
   const storage=window.localStorage;
@@ -19,10 +19,10 @@ async function deletionFixture(t, { phoneOnly = false, fetchImpl } = {}) {
   storage.setItem('lang','ja');
   Object.assign(window,{normalizeUserId,vaultPrefix,SunlandDatabaseToken:{get:async()=>jwt({id:'user-a',email})}});
   if (fetchImpl) window.fetch = fetchImpl;
-  if (phoneOnly) window.eval(phoneSource);
+  if (installPhone) window.eval(phoneSource);
   const click=async id=>{window.document.getElementById(id).click();await flush();};
   const input=(id,value)=>{const element=window.document.getElementById(id);element.value=value;element.dispatchEvent(new window.Event('input'));};
-  if (phoneOnly) {
+  if (installPhone) {
     window.initGeetest4 = (_options, cb) => {
       let success;
       cb({ onSuccess(fn) { success = fn; }, onReady(fn) { fn(); }, onError() {}, showCaptcha() { success(); },
@@ -117,7 +117,7 @@ test('phone-only deletion verifies bound number and reuses the authorization ope
         case '/v1/phone/status':
           return Response.json({ bound: true, phone: '+86 *******1234', has_email: false });
         case '/v1/phone/send-code':
-          assert.equal(body.purpose, 'reauth');
+          assert.equal(body.purpose, 'delete-reauth');
           return Response.json({ success: true, challenge_id: body.challenge_id, retry_after: 600, expires_in: 300 });
         case '/v1/phone/reauth/phone':
           assert.equal(body.action, 'delete');
@@ -146,4 +146,42 @@ test('phone-only deletion verifies bound number and reuses the authorization ope
   input('accountDeleteConfirmInput', '删除我的账号');
   await click('accountDeleteFinalBtn');
   assert.equal(storage.getItem('token'), null);
+});
+
+test('dual-factor deletion offers both choices using fresh server data and isolates SMS from login', async t => {
+  const calls = [];
+  const {window, storage, click, input} = await deletionFixture(t, {
+    phoneOnly: true,
+    fetchImpl: async (url, init) => {
+      const path = new URL(url).pathname;
+      const body = JSON.parse(init.body);
+      calls.push({path,body});
+      switch (path) {
+        case '/v1/phone/status':
+          return Response.json({bound:true,phone:'+86 *******1234',has_email:true,email:'newly-linked@example.test'});
+        case '/v1/phone/send-code':
+          assert.equal(body.purpose,'delete-reauth');
+          return Response.json({success:true,challenge_id:body.challenge_id,retry_after:600,expires_in:300});
+        case '/v1/phone/reauth/phone':
+          assert.equal(body.action,'delete');
+          assert.equal(body.challenge_id,calls.find(call=>call.path==='/v1/phone/send-code').body.challenge_id);
+          return Response.json({code:'CODE_INVALID'},{status:400});
+        default:
+          return assert.fail('Failed verification must never create a deletion job');
+      }
+    },
+  });
+  const $=id=>window.document.getElementById(id);
+  await click('accountDeleteChooseEmail');
+  assert.equal($('accountDeleteEmailInput').value,'newly-linked@example.test');
+  const change=[...window.document.querySelectorAll('.account-delete-btn')].find(button=>button.textContent==='更换验证方式');
+  change.click();await flush();
+  await click('accountDeleteChoosePhone');
+  input('accountDeletePhoneInput','13800001234');
+  await click('accountDeleteSendBtn');
+  input('accountDeleteCodeInput','123456');
+  await click('accountDeleteVerifyBtn');
+  assert.ok($('accountDeleteOtpStatus').textContent);
+  assert.equal($('accountDeleteFinalBtn'),null);
+  assert.ok(storage.getItem('token'));
 });

@@ -21,15 +21,15 @@
     }
     applySettingsTheme();
   </script>
-  <script defer src="p/js/site-i18n-extra.js?v=20261208-pnvs-1"></script>
+  <script defer src="p/js/site-i18n-extra.js?v=20261208-bindings-1"></script>
 
   <script defer src="p/js/site-i18n.js?v=20261204-stable"></script>
   <title>设置 - 霜蓝 AI</title>
   <meta name="sunland-phone-settings-enabled" content="true">
   <meta name="sunland-turnstile-sitekey" content="0x4AAAAAAC_W2Wj2YdkrQiMf">
   <link rel="stylesheet" href="p/css/phone-auth.css">
-  <script defer src="p/js/phone-auth.js?v=20261208-geetest-1"></script>
-  <script defer src="p/js/phone-settings.js?v=20261208-pnvs-1"></script>
+  <script defer src="p/js/phone-auth.js?v=20261208-bindings-1"></script>
+  <script defer src="p/js/phone-settings.js?v=20261208-bindings-1"></script>
   <link rel="stylesheet" href="p/css/icons.css?v=20260829-1">
   <style>
     :root {
@@ -1028,6 +1028,14 @@ body.dark .avatar-upload-hint {
       background: var(--accent);
       color: #fff;
     }
+    .account-delete-btn.secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .account-delete-btn + .account-delete-btn {
+      margin-top: 8px;
+    }
     .account-delete-btn.danger {
       background: var(--danger);
       color: #fff;
@@ -1159,7 +1167,7 @@ body.dark .avatar-upload-hint {
           <div class="row-icon" style="background:rgba(34,211,238,0.1)"><span class="ui-svg-icon icon-mail" aria-hidden="true"></span></div>
           <div class="row-label">邮箱</div>
         </div>
-        <div class="row-value" id="userEmail">--</div>
+        <div class="row-value" id="userEmail" data-site-i18n-ignore>--</div>
       </div>
       <div class="row">
         <div class="row-left">
@@ -1191,6 +1199,7 @@ body.dark .avatar-upload-hint {
             <button id="phoneSettingsBind" type="button" data-phone-label="bind"></button>
             <button id="phoneSettingsChange" type="button" data-phone-label="change"></button>
             <button id="phoneSettingsUnbind" type="button" data-phone-label="unbind"></button>
+            <button id="phoneSettingsBindEmail" type="button" hidden data-phone-label="bindEmail"></button>
           </div>
           <div id="phoneSettingsReauth" hidden>
             <p id="phoneSettingsReauthHint" class="phone-note"></p>
@@ -1200,9 +1209,10 @@ body.dark .avatar-upload-hint {
             <button id="phoneSettingsAuthNext" type="button" data-phone-label="verify"></button>
           </div>
           <div id="phoneSettingsTarget" hidden>
-            <label><span data-phone-label="newPhone"></span><input id="phoneSettingsNewPhone" type="tel" inputmode="tel" autocomplete="tel-national"></label>
+            <label id="phoneSettingsNewPhoneLabel"><span data-phone-label="newPhone"></span><input id="phoneSettingsNewPhone" type="tel" inputmode="tel" autocomplete="tel-national"></label>
+            <label id="phoneSettingsNewEmailLabel" hidden><span data-phone-label="newEmail"></span><input id="phoneSettingsNewEmail" type="email" inputmode="email" autocomplete="email" maxlength="254"></label>
             <div class="phone-input-row"><label><span data-phone-label="code"></span><input id="phoneSettingsNewCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><button id="phoneSettingsTargetSend" type="button" data-phone-label="send"></button></div>
-            <p class="phone-note" data-phone-sms-notice="验证码由阿里云短信认证服务发送，短信签名可能显示为第三方服务商名称，请注意查收。"></p>
+            <p id="phoneSettingsTargetSmsNotice" class="phone-note" data-phone-sms-notice="验证码由阿里云短信认证服务发送，短信签名可能显示为第三方服务商名称，请注意查收。"></p>
             <button id="phoneSettingsTargetConfirm" type="button" data-phone-label="confirm"></button>
           </div>
           <div id="phoneSettingsUnbindConfirm" hidden><p class="phone-note" data-phone-label="unlinkWarning"></p><button id="phoneSettingsUnbindSubmit" type="button" data-phone-label="confirmUnbind"></button></div>
@@ -1953,10 +1963,11 @@ async function editNickname() {
 
     async function init() {
       const user = await ensureSettingsIdentity();
+      const emailValue = document.getElementById("userEmail");
 
       if (!user) {
         const message = localStorage.getItem("token") ? window.SunlandProPayment.text("statusUnavailable") : "未登录";
-        document.getElementById("userEmail").innerText = message;
+        if (!emailValue.hasAttribute("data-server-binding-status")) emailValue.textContent = message;
         document.getElementById("heroName").innerText = message;
         document.getElementById("userId").innerText = "--";
         setupAvatarUpload(null);
@@ -1964,18 +1975,20 @@ async function editNickname() {
       }
 
       // 基础信息
-      // Phone-only accounts have no email; show the sign-in method instead.
-      const email = user.email || "手机号登录 · 未绑定邮箱";
+      const displayName = user.email || window.SiteI18n?.translate?.("霜蓝用户") || "霜蓝用户";
       const letter = (user.email?.[0] || "U").toUpperCase();
 
-      document.getElementById("userEmail").innerText = email;
+      if (!emailValue.hasAttribute("data-server-binding-status")) {
+        const claims = decodeJwtPayload(settingsCredential);
+        emailValue.textContent = claims?.email || window.SiteI18n?.translate?.("未绑定") || "未绑定";
+      }
       const userIdEl = document.getElementById("userId");
       // 优先显示 id，否则用 email 做 fallback
       userIdEl.innerText = user.id
         ? user.id
         : (user.email ? user.email.split("@")[0] : "--");
-      document.getElementById("heroName").innerText = email;
-      document.getElementById("userName").innerText = email;
+      document.getElementById("heroName").innerText = displayName;
+      document.getElementById("userName").innerText = displayName;
       setupAvatarUpload(user);
 
       const profileEpoch = window.SunlandProPayment.getState().identityVersion;
@@ -2112,7 +2125,7 @@ document.querySelectorAll("a").forEach(a => {   a.addEventListener("click", () =
 <script type="module" src="ai/sunland-data-controls.js"></script>
 <script type="module" src="ai/announcement-entry.js"></script>
 <script type="module" src="ai/sunland-beta-diagnostics.js?v=20261204-stable"></script>
-<script type="module" src="ai/account-delete.js?v=20261208-pnvs-1"></script>
+<script type="module" src="ai/account-delete.js?v=20261208-bindings-1"></script>
 <script type="module">
   import { localizeAchievements } from './ai/achievements-copy.js';
   const localize = () => localizeAchievements(document.getElementById('achievementSettingsEntry'));

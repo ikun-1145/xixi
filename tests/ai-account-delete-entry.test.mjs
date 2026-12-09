@@ -44,7 +44,7 @@ test('phone-only accounts hide self-service deletion and show the manual support
   assert.deepEqual(await load({ db: { id: USER, email: null }, cachedEmail: 'stale@example.test' }), { button: false, manual: true, visible: ['phone'] });
   const link = $('accountDeleteManual').querySelector('a');
   assert.equal(link.getAttribute('href'), 'mailto:support@sunland.dev');
-  assert.match($('accountDeleteManual').textContent, /人工核验身份后可申请注销/);
+  assert.match($('accountDeleteManual').textContent, /人工核验后注销/);
   $('openAccountDeleteBtn').click();
   assert.equal($('accountDeleteDialog').hasAttribute('open'), false);
 });

@@ -46,7 +46,8 @@ function budgetOpening(budget, key) {
 // The SMS code still expires after TTL; only the post-verification proof lasts longer.
 const PROOF_TTL = 600000;
 const PURPOSES = Object.freeze({ login: 'sl-login-v1', bind: 'sl-bind-v1', change: 'sl-change-v1',
-  unbind: 'sl-unbind-v1', reauth: 'sl-reauth-v1' });
+  unbind: 'sl-unbind-v1', reauth: 'sl-reauth-v1',
+  'bind-email-reauth': 'sl-email-proof-v1', 'delete-reauth': 'sl-delete-proof-v1' });
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const nonnegative = n => Number.isSafeInteger(n) && n >= 0;
 const fail = (code, status = 400) => { throw new PhoneAuthError(code, status); };
@@ -101,7 +102,7 @@ function validate(input, context, operation, now, captchaField = 'turnstile_toke
         context.identityStatus !== 'active') fail('REAUTH_REQUIRED', 403);
     // Only the authenticated ingress can start reauthentication. It must check
     // current factor ownership again in the identity transaction after SMS PASS.
-    if (!(input.purpose === 'reauth' && context.reauthentication === true) &&
+    if (!(['reauth', 'bind-email-reauth', 'delete-reauth'].includes(input.purpose) && context.reauthentication === true) &&
         (!nonnegative(context.reauthenticatedAt) || context.reauthenticatedAt > now ||
          now - context.reauthenticatedAt > TTL)) fail('REAUTH_REQUIRED', 403);
     principal = JSON.stringify([context.userId, context.sessionId]);

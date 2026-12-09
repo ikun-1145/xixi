@@ -10,11 +10,17 @@ const proof='A'.repeat(43);
 function harness({enabled=true,bound=false,hasEmail=true,mutate,send}={}) {
   const dom=new JSDOM(html,{url:'https://sunland.dev/ai_settings.html',runScripts:'outside-only'}),w=dom.window,calls=[];
   let currentToken='session-a';const status={bound,has_email:hasEmail,phone:bound?'+86 *******0000':null};
+  status.email=hasEmail?'user@example.test':null;
   const c={capture:()=>currentToken,current:s=>s===currentToken,cancel(){},recovery:()=>null,pendingRecovery:()=>null,acknowledgeReviewed(){},
     status:async()=>({...status}),emailReauthSend:async action=>{calls.push(['emailSend',action]);},
     emailProof:async(code,action)=>{calls.push(['emailProof',code,action]);return {reauth_token:proof};},
     send:send|| (async(phone,purpose)=>{calls.push(['send',phone,purpose]);return {challenge_id:'challenge'};}),
     phoneProof:async(phone,id,code,action)=>{calls.push(['phoneProof',phone,id,code,action]);return {reauth_token:proof};},
+    sendBindEmailReauth:async phone=>{calls.push(['emailBindingReauth',phone]);return {challenge_id:'bound-phone'};},
+    bindEmailSend:async(email,grant)=>{calls.push(['bindEmailSend',email,grant]);return {success:true};},
+    bindEmail:async(email,code,grant,operation)=>{
+      calls.push(['bindEmail',email,code,grant,operation]);status.has_email=true;status.email=email;return {ok:true};
+    },
     mutate:mutate|| (async(action,data)=>{calls.push(['mutate',action,data]);status.bound=action!=='unbind';status.phone=status.bound?'+86 *******1234':null;return {ok:true};})};
   w.SunlandPhoneAuth={createClient:()=>{calls.push(['create']);return c;},normalizePhone:x=>{if(!/^1\d{10}$/.test(x))throw Object.assign(Error(),{code:'INVALID_REQUEST'});return x;},errorText:e=>String(e?.code||'unknown')};
   w.document.querySelector('meta[name="sunland-phone-settings-enabled"]').content=String(enabled);
@@ -44,6 +50,29 @@ test('phone-only account must verify its existing number and cannot unlink its l
  const h=harness({bound:true,hasEmail:false});t.after(()=>h.dom.window.close());await start(h);assert.equal(h.el('Unbind').disabled,true);
  h.el('Change').click();h.el('OldPhone').value='13800000000';h.el('AuthSend').click();await tick();h.el('AuthCode').value='123456';h.el('AuthNext').click();await tick();
  assert.deepEqual(h.calls.find(x=>x[0]==='phoneProof'),['phoneProof','13800000000','challenge','123456','change']);assert.equal(h.el('Target').hidden,false);
+});
+test('linking a new email proves both factors and refreshes the profile without changing the session',async t=>{
+ const h=harness({bound:true,hasEmail:false});t.after(()=>h.dom.window.close());await start(h);
+ const email=h.w.document.getElementById('userEmail');
+ assert.equal(email.textContent,'Not linked');
+ assert.equal(h.el('BindEmail').hidden,false);
+ h.el('BindEmail').click();h.el('OldPhone').value='13800000000';h.el('AuthSend').click();await tick();
+ h.el('AuthCode').value='123456';h.el('AuthNext').click();await tick();
+ assert.deepEqual(h.calls.find(x=>x[0]==='emailBindingReauth'),['emailBindingReauth','13800000000']);
+ assert.deepEqual(h.calls.find(x=>x[0]==='phoneProof'),['phoneProof','13800000000','bound-phone','123456','bind-email']);
+ assert.equal(h.el('NewPhoneLabel').hidden,true);
+ h.el('NewEmail').value='New@Example.Test';h.el('TargetSend').click();await tick();
+ assert.deepEqual(h.calls.find(x=>x[0]==='bindEmailSend'),['bindEmailSend','new@example.test',proof]);
+ h.el('NewEmail').value='other@example.test';h.el('NewCode').value='654321';h.el('TargetConfirm').click();await tick();
+ assert.equal(h.calls.some(x=>x[0]==='bindEmail'),false);
+ h.el('NewEmail').value='New@Example.Test';h.el('TargetConfirm').click();await tick();
+ const binding=h.calls.find(x=>x[0]==='bindEmail');
+ assert.deepEqual(binding.slice(0,4),['bindEmail','new@example.test','654321',proof]);
+ assert.match(binding[4],/^[0-9a-f-]{36}$/);
+ assert.equal(email.textContent,'new@example.test');
+ assert.equal(h.el('Value').textContent,'+86 *******0000');
+ assert.equal(h.el('BindEmail').hidden,true);
+ assert.equal(h.c.capture(),'session-a');
 });
 test('uncertain mutation is not retried and requires an explicit account review',async t=>{
  let n=0;const h=harness({mutate:async()=>{n++;throw Object.assign(Error(),{code:'TIMEOUT'});}});t.after(()=>h.dom.window.close());await start(h);

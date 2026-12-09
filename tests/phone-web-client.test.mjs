@@ -14,6 +14,21 @@ test('send uses contract fields, specific captcha action and no client selected 
  const h=harness();await h.client.send('+8613800000000','login');assert.match(h.calls[0].url,/\/v1\/phone\/send-code$/);assert.deepEqual({...h.calls[0].body,challenge_id:'id'},{phone:'13800000000',purpose:'login',geetest_token:'captcha-phone_login',challenge_id:'id'});assert.match(h.calls[0].body.challenge_id,/^[0-9a-f-]{36}$/);assert.ok(!h.calls[0].headers.Authorization);
  assert.ok(h.api.cooldown('13800000000')>0);h.dom.window.close();
 });
+test('binding email uses a distinct recovery action and deletion has its own send purpose',async t=>{
+ const h=harness();t.after(()=>h.dom.window.close());
+ await h.client.sendBindEmailReauth('13800000000');
+ assert.equal(h.calls[0].body.purpose,'reauth');
+ assert.equal(h.calls[0].body.action,'bind-email');
+ assert.equal(h.client.recovery('reauth'),null);
+ assert.equal(h.client.recovery('reauth','bind-email').challenge_id,h.calls[0].body.challenge_id);
+ assert.equal(h.client.recovery('delete-reauth'),null);
+ const isolated=harness();t.after(()=>isolated.dom.window.close());
+ await isolated.client.send('13800000000','delete-reauth');
+ assert.equal(isolated.calls[0].body.purpose,'delete-reauth');
+ assert.match(isolated.calls[0].headers.Authorization,/^Bearer /);
+ assert.equal(isolated.client.recovery('reauth'),null);
+ assert.ok(isolated.client.recovery('delete-reauth'));
+});
 test('bad phone and duplicate same-client pending sends fail before a second network request',async()=>{
  let resolve;const h=harness({captcha:()=>new Promise(r=>resolve=r)});await assert.rejects(h.client.send('123','login'),{code:'INVALID_REQUEST'});
  const first=h.client.send('13800000000','login');await assert.rejects(h.client.send('13800000000','login'),{code:'BUSY'});resolve('captcha');await first;assert.equal(h.calls.length,1);h.dom.window.close();

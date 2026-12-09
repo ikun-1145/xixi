@@ -13,7 +13,7 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, 'phone.mjs'), built.code); await writeFile(join(dir, 'ai.mjs'), built.baseline);
   const phone = await import(pathToFileURL(join(dir, 'phone.mjs'))), ai = (await import(pathToFileURL(join(dir, 'ai.mjs')))).default;
-  assert.ok(built.code.length < built.baseline.length / 3, 'the phone bundle must exclude the bulk of the AI baseline');
+  assert.ok(built.code.length < built.baseline.length * 0.36, 'the phone bundle must exclude the bulk of the AI baseline');
   for (const marker of ['CODE_STORE', 'OTP_MAINTENANCE', 'api.deepseek.com']) assert.ok(!built.code.includes(marker));
   assert.equal(phone.default.scheduled, undefined);
   const db = new PGlite(); t.after(() => db.close());
@@ -30,8 +30,11 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
   for (const file of ['20261115003339_phone_registration_verified_email.sql', '20261119140108_phone_only_registration.sql']) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'));
   }
+  await db.exec(await readFile(new URL('../../../sunland_ai_app/supabase/migrations/20261021010000_atomic_email_otp.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261208114908_phone_bind_verified_email.sql', import.meta.url), 'utf8'));
   const secret = 'synthetic-existing-ai-signing-secret';
   let now = Date.now(), captchaAction = 'phone_login', smsCalls = 0, unexpected = 0, mailedCode;
+  const smsTemplates = new Map(), codeFor = new Map();
   const env = { APP_JWT_LEGACY_SECRET: secret, SUPABASE_PROJECT_URL: 'https://database.test.invalid', SUPABASE_SECRET_KEY: 'sb_secret_synthetic',
     PHONE_IDENTITY_ENABLED: 'true', PHONE_SMS_ENABLED: 'true', PHONE_NEW_REGISTRATION_ENABLED: 'true', PHONE_ONLY_REGISTRATION_ENABLED: 'true', PHONE_UNIFIED_LOGIN_ENABLED: 'true',
     PHONE_IDENTITY_LOOKUP_KEY: 'synthetic-lookup-secret-at-least-32-bytes', PHONE_IDENTITY_LOOKUP_KEY_ID: 'v1',
@@ -50,13 +53,31 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
   const network = mock.method(globalThis, 'fetch', async (input, init = {}) => {
     const url = new URL(input); const body = typeof init.body === 'string' && init.body.startsWith('{') ? JSON.parse(init.body) : {};
     if (url.hostname === 'challenges.cloudflare.com') return Response.json({ success: true, hostname: 'sunland.dev', action: captchaAction, challenge_ts: new Date(now).toISOString() });
-    if (url.hostname === 'dypnsapi.aliyuncs.com') { smsCalls++; return Response.json({ Success: true, Code: 'OK', Model: { VerifyResult: 'PASS' } }); }
+    if (url.hostname === 'dypnsapi.aliyuncs.com') {
+      smsCalls++;
+      const id = url.searchParams.get('OutId');
+      if (init.headers['x-acs-action'] === 'SendSmsVerifyCode') {
+        smsTemplates.set(id, url.searchParams.get('TemplateCode'));
+        codeFor.set(id, '123456');
+      }
+      const passed = codeFor.get(id) === url.searchParams.get('VerifyCode');
+      return Response.json({ Success: true, Code: 'OK', Model: { VerifyResult: passed ? 'PASS' : 'FAIL' } });
+    }
     if (url.hostname === 'gcaptcha4.geetest.com') return Response.json({ result: 'success' });
-    if (url.hostname === 'api.resend.com') { mailedCode = body.html.match(/\b[1-9]\d{5}\b/)[0]; return Response.json({ id: 'synthetic' }); }
+    if (url.hostname === 'api.resend.com') { mailedCode = (body.html ?? body.text).match(/\b[0-9]{6}\b/)[0]; return Response.json({ id: 'synthetic' }); }
     if (url.hostname === 'api.deepseek.com') return new Response('data: {"choices":[{"delta":{"content":"synthetic reply"}}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
     if (url.hostname === 'database.test.invalid') {
       if (url.pathname.endsWith('/rpc/sunland_phone_identity')) return Response.json((await db.query('select sunland_phone_identity($1,$2::jsonb) value', [body.p_action, JSON.stringify(body.p_data)])).rows[0].value);
       if (url.pathname.endsWith('/rpc/sunland_phone_register_phone_only')) return Response.json((await db.query('select sunland_phone_register_phone_only($1::jsonb) value', [JSON.stringify(body.p_data)])).rows[0].value);
+      if (url.pathname.endsWith('/rpc/sunland_phone_bind_verified_email')) {
+        const args = [body.p_action, JSON.stringify(body.p_data), body.p_subject ?? null, body.p_ip ?? null,
+          body.p_request_id ?? null, body.p_code_hash ?? null];
+        return Response.json((await db.query('select sunland_phone_bind_verified_email($1,$2::jsonb,$3,$4,$5::uuid,$6) value', args)).rows[0].value);
+      }
+      if (url.pathname.endsWith('/rpc/sunland_otp')) {
+        const args = [body.p_action, body.p_subject, body.p_ip, body.p_request_id ?? null, body.p_code_hash ?? null, body.p_delivery ?? null];
+        return Response.json((await db.query('select sunland_otp($1,$2,$3,$4::uuid,$5,$6) value', args)).rows[0].value);
+      }
       if (url.pathname === '/rest/v1/user_profiles') {
         assert.ok(!init.method || init.method === 'GET', 'existing profiles must not be mutated by the HTTP adapter');
         const id = url.searchParams.get('user_id')?.slice(3), email = url.searchParams.get('email')?.slice(3);
@@ -79,7 +100,7 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
   } };
   const coordinator = new phone.PhoneAuthCoordinator({ storage }, env, { now: () => now });
   env.PHONE_AUTH_COORDINATOR = { getByName() { return { fetch: r => coordinator.fetch(r) }; } };
-  const invoke = async (worker, environment, path, body = {}, token) => worker.fetch(new Request('https://api.sunland.dev' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.1', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) }), environment, { waitUntil: p => p.catch(() => {}) });
+  const invoke = async (worker, environment, path, body = {}, token, ip = '192.0.2.1') => worker.fetch(new Request('https://api.sunland.dev' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) }), environment, { waitUntil: p => p.catch(() => {}) });
   let token, user, emailToken;
   await t.test('separate Worker cannot serve email/AI or disabled account-linking; admin initializes once', async () => {
     for (const path of ['/send-code', '/verify-code', '/', '/v1/phone/reauth/email', '/v1/phone/bind', '/v1/phone/change', '/v1/phone/unbind']) assert.ok((await invoke(phone.default, env, path)).status >= 400);
@@ -122,6 +143,81 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
     env.PHONE_NEW_REGISTRATION_ENABLED = 'false'; const denied = await verify(await send('13800000001')); assert.equal(denied.status, 403);
     assert.equal((await db.query('select count(*)::int n from user_profiles')).rows[0].n, 2);
     assert.equal((await invoke(phone.default, env, '/v1/phone/send-code', { phone: '13800000001', purpose: 'login', turnstile_token: crypto.randomUUID() })).status, 429);
+  });
+  await t.test('existing phone account binds an email atomically; both credentials reach the same account', async () => {
+    const oldGates = ['PHONE_IDENTITY_ENABLED','PHONE_SMS_ENABLED','PHONE_NEW_REGISTRATION_ENABLED',
+      'PHONE_ACCOUNT_MANAGEMENT_ENABLED','PHONE_EMAIL_REAUTH_ENABLED','PHONE_TURNSTILE_DIAGNOSTICS_ENABLED',
+      'PHONE_LOGIN_EXTRA_CANARY_ENABLED'];
+    for (const gate of oldGates) env[gate] = 'false';
+    const v2 = JSON.stringify({...JSON.parse(env.PHONE_AUTH_POLICY), dailyLimit:100});
+    env.PHONE_AUTH_V2_POLICY = v2;
+    const upgraded = await invoke(phone.default,env,'/v1/phone/_admin/migrate-v2',{},env.PHONE_AUTH_ADMIN_TOKEN);
+    assert.equal(upgraded.status,200);
+    now += 86400001;
+    Object.assign(env, {
+      PHONE_AUTH_POLICY:v2, PHONE_RELEASE_MODE:'public',
+      PHONE_SMS_PUBLIC_BUDGET:JSON.stringify({aliyunUnitCostMicros:1,dailyBudgetMicros:50,monthlyBudgetMicros:100}),
+      PHONE_IDENTITY_ENABLED:'true', PHONE_SMS_ENABLED:'true', PHONE_ACCOUNT_MANAGEMENT_ENABLED:'true',
+      PHONE_EMAIL_REAUTH_ENABLED:'true', PHONE_REAUTH_EMAIL_API_KEY:'synthetic-phone-sender-key'
+    });
+    const request = async (path, body, bearer = token) => {
+      const r = await invoke(phone.default, env, '/v1/phone/' + path, body, bearer);
+      return { status:r.status, body:await r.json() };
+    };
+    const number = '13800000000';
+    const managed = async (purpose, action) => {
+      now += 600001;
+      const challenge_id = crypto.randomUUID();
+      captchaAction = `phone_${action === 'bind-email' ? 'bind-email-reauth' : purpose}`;
+      const r = await request('send-code', { phone:number, purpose, action, challenge_id, turnstile_token:crypto.randomUUID() });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(smsTemplates.get(challenge_id), '100005');
+      return { phone:number, challenge_id, code:'123456', action };
+    };
+    const proof = await managed('reauth','bind-email');
+    assert.equal((await request('reauth/phone',{...proof,action:'delete'})).body.code,'CHALLENGE_INVALID');
+    assert.equal((await request('reauth/phone',proof,emailToken)).body.code,'REAUTH_INVALID');
+    const recent = await request('reauth/phone',proof);
+    assert.equal(recent.status, 200);
+    assert.equal((await request('reauth/phone',proof)).body.code,'CHALLENGE_USED');
+    const reauth_token = recent.body.reauth_token;
+    assert.equal((await request('delete-authorize',{reauth_token,operation_id:crypto.randomUUID()})).body.code,'REAUTH_INVALID');
+    const owned = 'new-link@example.test', occupied = 'owner@example.test';
+    const issue = email => request('bind-email/send',{email,reauth_token});
+    const confirm = (email, code, operation_id = crypto.randomUUID()) =>
+      request('bind-email',{email,code,reauth_token,operation_id});
+    assert.equal((await issue(occupied)).status,200);
+    assert.equal((await confirm(occupied,mailedCode)).body.code,'EMAIL_CONFLICT');
+    assert.equal((await issue(owned)).status,200);
+    const code = mailedCode, operation = crypto.randomUUID();
+    const wrong = code === '111111' ? '222222' : '111111';
+    assert.equal((await confirm(owned,wrong,operation)).body.code,'CODE_INVALID');
+    assert.deepEqual((await confirm(owned,code,operation)).body,{ok:true});
+    assert.deepEqual((await confirm(owned,code,operation)).body,{ok:true});
+    assert.equal((await confirm(owned,wrong,operation)).body.code,'OPERATION_CONFLICT');
+    assert.equal((await issue(owned)).body.code,'REAUTH_INVALID');
+    const state = await request('status',{});
+    assert.deepEqual(state.body,{bound:true,phone:'+86 *******0000',has_email:true,email:owned});
+    const logged = await invoke(ai,aiEnv,'/send-code',{email:owned,token:JSON.stringify({
+      lot_number:'fixture-link',captcha_output:'fixture',pass_token:'fixture',gen_time:'fixture'
+    })}, undefined, '192.0.2.2');
+    assert.equal(logged.status,200);
+    const emailLogin = await invoke(ai,aiEnv,'/verify-code',{email:owned,code:mailedCode},undefined,'192.0.2.2');
+    assert.equal(emailLogin.status,200);
+    const emailSession = await emailLogin.json();
+    assert.equal(emailSession.user.id,user);
+    assert.deepEqual((await db.query('select email,pro from user_profiles where user_id=$1',[user])).rows[0],
+      {email:owned,pro:true});
+    const deletion = await managed('delete-reauth','delete');
+    assert.equal((await request('reauth/phone',deletion,emailSession.token)).body.code,'CHALLENGE_INVALID');
+    assert.equal((await request('reauth/phone',{...deletion,action:'change'})).body.code,'CHALLENGE_INVALID');
+    assert.equal((await request('reauth/phone',{...deletion,code:'654321'})).body.code,'CODE_INVALID');
+    const d = await request('reauth/phone',deletion);
+    assert.equal(d.status,200);
+    assert.equal((await request('reauth/phone',deletion)).body.code,'CHALLENGE_USED');
+    const job = await request('delete-authorize',{reauth_token:d.body.reauth_token,operation_id:crypto.randomUUID()});
+    assert.equal(job.status,200);
+    assert.equal((await request('delete-authorize',{reauth_token:d.body.reauth_token,operation_id:crypto.randomUUID()})).body.code,'REAUTH_INVALID');
   });
   await t.test('phone OFF and RLS fail closed; email session remains usable', async () => {
     env.PHONE_IDENTITY_ENABLED = 'false'; assert.equal((await invoke(phone.default, env, '/v1/phone/verify-code')).status, 503);

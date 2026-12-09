@@ -128,9 +128,9 @@ test('invalid SMS never creates identity or JWT', async () => {
   assert.equal(calls.some(x => ['login', 'sign'].includes(x[0])), false);
 });
 
-test('status exposes mask and email presence only', async () => {
+test('authenticated status returns only the masked phone and authoritative email', async () => {
   const { invoke } = fixture();
-  assert.deepEqual((await invoke('/v1/phone/status')).data, { bound: true, phone: '+86 *******8000', has_email: true });
+  assert.deepEqual((await invoke('/v1/phone/status')).data, { bound: true, phone: '+86 *******8000', has_email: true, email: 'current@example.test' });
 });
 
 test('email reauth consumes OTP for current DB email and session, ignores JWT stale email', async () => {

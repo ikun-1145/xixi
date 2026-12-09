@@ -20,9 +20,17 @@ let cooldownTimer = null;
 let busy = false;
 let phoneClient = null;
 
-// Copy for the phone-only verification path: zh-CN, zh-Hant, en, ja, ko, es.
+// Deletion factor copy: zh-CN, zh-Hant, en, ja, ko, es.
 const PHONE_COPY = {
-  intro: ["你的账号未绑定邮箱，请通过已绑定手机号的短信验证码重新验证身份。", "你的帳號未綁定郵箱，請透過已綁定手機號碼的簡訊驗證碼重新驗證身分。", "Your account has no email. Verify with a text message to your linked phone.", "アカウントにメールが登録されていません。登録済みの電話番号へのSMSで本人確認してください。", "계정에 이메일이 없습니다. 연결된 전화번호로 받은 문자 인증번호로 확인하세요.", "Tu cuenta no tiene correo. Verifica con un SMS a tu teléfono vinculado."],
+  intro: ["请通过已绑定手机号的短信验证码重新验证身份。", "請透過已綁定手機號碼的簡訊驗證碼重新驗證身分。", "Verify with a text message to your linked phone.", "登録済みの電話番号へのSMSで本人確認してください。", "연결된 전화번호로 받은 문자 인증번호로 확인하세요.", "Verifica con un SMS a tu teléfono vinculado."],
+  choose: ["请选择一种已绑定的方式验证身份。", "請選擇一種已綁定的方式驗證身分。", "Choose a linked sign-in method to verify your identity.", "連携済みの方法を選んで本人確認してください。", "연결된 로그인 수단으로 본인 인증을 진행하세요.", "Elige un método vinculado para verificar tu identidad."],
+  chooseEmail: ["用邮箱验证", "用郵箱驗證", "Verify with email", "メールで認証", "이메일로 인증", "Verificar con correo"],
+  choosePhone: ["用手机号验证", "用手機號碼驗證", "Verify with phone", "電話番号で認証", "전화번호로 인증", "Verificar con teléfono"],
+  emailIntro: ["请通过已绑定邮箱的验证码重新验证身份。", "請透過已綁定郵箱的驗證碼重新驗證身分。", "Verify with a code sent to your linked email.", "連携済みのメールアドレスに送るコードで本人確認してください。", "연결된 이메일로 받은 코드로 본인 인증을 진행하세요.", "Verifica con un código enviado a tu correo vinculado."],
+  currentEmail: ["当前邮箱", "目前郵箱", "Linked email", "連携済みのメールアドレス", "연결된 이메일", "Correo vinculado"],
+  emailCode: ["邮箱验证码", "郵箱驗證碼", "Email code", "メール認証コード", "이메일 인증번호", "Código de correo"],
+  changeMethod: ["更换验证方式", "更換驗證方式", "Change verification method", "認証方法を変更", "인증 방법 변경", "Cambiar método de verificación"],
+  review: ["请核对上次短信。确认已核对并请求新验证码？", "請核對上次簡訊。確認已核對並請求新驗證碼？", "Check the previous SMS. Request a new code?", "前回のSMSを確認して、新しいコードを取得しますか？", "이전 문자 메시지를 확인한 후 새 코드를 요청하시겠어요?", "Comprueba el SMS anterior. ¿Solicitar un código nuevo?"],
   bound: ["已绑定手机号", "已綁定手機號碼", "Linked phone", "登録済みの電話番号", "연결된 전화번호", "Teléfono vinculado"],
   full: ["请输入完整手机号", "請輸入完整手機號碼", "Enter the full phone number", "電話番号をすべて入力してください", "전체 전화번호를 입력하세요", "Introduce el número completo"],
   mismatch: ["手机号与已绑定号码不一致", "手機號碼與已綁定號碼不一致", "This is not the linked phone number", "登録済みの電話番号と一致しません", "연결된 전화번호와 일치하지 않습니다", "No coincide con el teléfono vinculado"],
@@ -167,6 +175,8 @@ async function runCaptcha() {
 async function sendEmailCode(email, sendBtn, statusEl) {
   if (busy) return;
   if (sendBtn.disabled) return;
+  const appToken = getAppToken();
+  if (!appToken) return;
 
   setStatus(statusEl, "");
   if (!/^\S+@\S+\.\S+$/.test(email)) {
@@ -187,6 +197,7 @@ async function sendEmailCode(email, sendBtn, statusEl) {
   }
 
   try {
+    if (getAppToken() !== appToken || !bodyEl.contains(sendBtn)) return;
     sendBtn.textContent = "发送中...";
     const res = await fetch(SEND_CODE_URL, {
       method: "POST",
@@ -337,27 +348,47 @@ function renderStep1() {
 
 function renderStep2() {
   currentStep = 2;
-  if (deleteMethod === "phone") {
-    void renderPhoneStep2();
+  if (globalThis.SunlandPhoneAuth) {
+    void renderDeleteFactors();
     return;
   }
-  const email = getCurrentUser()?.email || "";
+  const email = verifiedDeletionEmail();
+  if (email) renderEmailStep2(email);
+  else renderNotice(phoneText("unavailable"));
+}
+
+function appendMethodSwitch(container, onSwitch) {
+  if (!onSwitch) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "account-delete-btn secondary";
+  button.textContent = phoneText("changeMethod");
+  button.onclick = () => {
+    if (busy) return;
+    stopCooldown();
+    onSwitch();
+  };
+  container.append(button);
+}
+
+function renderEmailStep2(email, onSwitch) {
+  const appToken = getAppToken();
   bodyEl.innerHTML = `
     <div class="account-delete-step active">
-      <p class="account-delete-copy">删除账号属于高风险操作，请先通过邮箱验证码重新验证身份。</p>
+      <p class="account-delete-copy" data-copy="emailIntro"></p>
       <div class="account-delete-field">
-        <label for="accountDeleteEmailInput">当前邮箱</label>
+        <label for="accountDeleteEmailInput" data-copy="currentEmail"></label>
         <div class="account-delete-email-row">
           <input id="accountDeleteEmailInput" class="account-delete-input" type="email" readonly>
-          <button id="accountDeleteSendBtn" class="account-delete-send" type="button">发送验证码</button>
+          <button id="accountDeleteSendBtn" class="account-delete-send" type="button" data-copy="send"></button>
         </div>
       </div>
       <div class="account-delete-field">
-        <label for="accountDeleteCodeInput">验证码</label>
-        <input id="accountDeleteCodeInput" class="account-delete-input" type="text" inputmode="numeric" placeholder="输入 6 位验证码">
+        <label for="accountDeleteCodeInput" data-copy="emailCode"></label>
+        <input id="accountDeleteCodeInput" class="account-delete-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
       </div>
       <div id="accountDeleteOtpStatus" class="account-delete-status" role="status" aria-live="polite"></div>
-      <button id="accountDeleteVerifyBtn" class="account-delete-btn primary" type="button">验证并继续</button>
+      <button id="accountDeleteVerifyBtn" class="account-delete-btn primary" type="button" data-copy="verify"></button>
     </div>
   `;
 
@@ -367,15 +398,16 @@ function renderStep2() {
   const verifyBtn = bodyEl.querySelector("#accountDeleteVerifyBtn");
   const statusEl = bodyEl.querySelector("#accountDeleteOtpStatus");
 
+  bodyEl.querySelectorAll("[data-copy]").forEach(el => { el.textContent = phoneText(el.dataset.copy); });
   emailInput.value = email;
-  sendBtn.onclick = () => void sendEmailCode(emailInput.value.trim(), sendBtn, statusEl);
-  verifyBtn.onclick = () => void authorizeDeletion(codeInput.value.trim(), emailInput.value.trim(), verifyBtn, statusEl);
+  const isCurrent = () => getAppToken() === appToken && bodyEl.contains(emailInput) &&
+    currentStep === 2 && dialog?.hasAttribute("open");
+  sendBtn.onclick = () => { if (isCurrent()) void sendEmailCode(emailInput.value.trim(), sendBtn, statusEl); };
+  verifyBtn.onclick = () => { if (isCurrent()) void authorizeDeletion(codeInput.value.trim(), emailInput.value.trim(), verifyBtn, statusEl); };
+  appendMethodSwitch(bodyEl.firstElementChild, onSwitch);
 }
 
-// Accounts without an email reauthenticate with the bound phone. The phone
-// Worker binds the SMS challenge and grant to this user, session and the
-// delete purpose; the resulting job then runs through the unchanged execute.
-async function renderPhoneStep2() {
+async function renderDeleteFactors() {
   const appToken = getAppToken();
   const isCurrent = () => Boolean(appToken) && getAppToken() === appToken &&
     currentStep === 2 && dialog?.hasAttribute("open") && bodyEl.contains(loading);
@@ -391,18 +423,44 @@ async function renderPhoneStep2() {
     failure = error;
   }
   if (!isCurrent()) return;
-  if (failure?.code === "ACCOUNT_BANNED") {
-    renderNotice(phoneText("support"));
-    return;
-  }
   if (!status) {
-    renderNotice(phoneText("unavailable"));
+    const email = verifiedDeletionEmail();
+    if (email) renderEmailStep2(email);
+    else renderNotice(phoneText(failure?.code === "ACCOUNT_BANNED" ? "support" : "unavailable"));
     return;
   }
-  if (!status.bound) {
+  const email = status.has_email ? (status.email || verifiedDeletionEmail()) : "";
+  if (!status.bound && !email) {
     renderNotice(phoneText(status.has_email ? "relogin" : "manual"));
     return;
   }
+  if (!status.bound) { renderEmailStep2(email); return; }
+  if (!email) { renderPhoneStep2(status, appToken); return; }
+  function chooseFactor() {
+    if (getAppToken() !== appToken || currentStep !== 2 || !dialog?.hasAttribute("open")) return;
+    bodyEl.innerHTML = `
+      <div class="account-delete-step active">
+        <p class="account-delete-copy" data-copy="choose"></p>
+        <button id="accountDeleteChooseEmail" class="account-delete-btn secondary" type="button" data-copy="chooseEmail"></button>
+        <button id="accountDeleteChoosePhone" class="account-delete-btn secondary" type="button" data-copy="choosePhone"></button>
+      </div>
+    `;
+    bodyEl.querySelectorAll("[data-copy]").forEach(el => { el.textContent = phoneText(el.dataset.copy); });
+    const currentChoice = () => getAppToken() === appToken && currentStep === 2 && dialog?.hasAttribute("open");
+    bodyEl.querySelector("#accountDeleteChooseEmail").onclick = () => {
+      if (currentChoice()) renderEmailStep2(email, chooseFactor);
+    };
+    bodyEl.querySelector("#accountDeleteChoosePhone").onclick = () => {
+      if (currentChoice()) renderPhoneStep2(status, appToken, chooseFactor);
+    };
+    bodyEl.querySelector("#accountDeleteChooseEmail").focus();
+  }
+  chooseFactor();
+}
+
+// The Worker binds the SMS challenge and one-use grant to the current user,
+// session and deletion purpose. The existing execute step owns deletion.
+function renderPhoneStep2(status, appToken, onSwitch) {
   bodyEl.innerHTML = `
     <div class="account-delete-step active">
       <p class="account-delete-copy" id="accountDeletePhoneIntro"></p>
@@ -413,7 +471,7 @@ async function renderPhoneStep2() {
       <div class="account-delete-field">
         <label for="accountDeletePhoneInput" data-copy="full"></label>
         <div class="account-delete-email-row">
-          <input id="accountDeletePhoneInput" class="account-delete-input" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11">
+          <input id="accountDeletePhoneInput" class="account-delete-input" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="14">
           <button id="accountDeleteSendBtn" class="account-delete-send" type="button" data-copy="send"></button>
         </div>
       </div>
@@ -452,26 +510,34 @@ async function renderPhoneStep2() {
     try { phone = globalThis.SunlandPhoneAuth.normalizePhone(phoneInput.value); }
     catch { setStatus(statusEl, phoneText("full"), "error"); return; }
     if (phone.slice(-4) !== last4) { setStatus(statusEl, phoneText("mismatch"), "error"); return; }
-    const pending = phoneClient.recovery("reauth");
-    if (pending && !pending.expired) {
-      challenge = { phone, id: pending.challenge_id };
-      codeInput.focus();
-      return;
-    }
     setBusy(true);
     sendBtn.disabled = true;
     setStatus(statusEl, "");
     try {
-      const sent = await phoneClient.send(phone, "reauth");
+      const pending = phoneClient.recovery("delete-reauth");
+      if (pending && !pending.expired) {
+        challenge = { phone, id: pending.challenge_id };
+        phoneInput.readOnly = true;
+        codeInput.focus();
+        return;
+      }
+      if (pending && Date.now() >= pending.review_after && window.confirm(phoneText("review"))) {
+        phoneClient.acknowledgeReviewed("delete-reauth", true);
+      }
+      const sent = await phoneClient.send(phone, "delete-reauth");
       if (!currentForm()) return;
       challenge = { phone, id: sent.challenge_id };
+      phoneInput.readOnly = true;
       startCooldown(sendBtn, sent.retry_after, phoneText("send"));
       setStatus(statusEl, phoneText("sent"), "success");
       codeInput.focus();
     } catch (error) {
       if (currentForm()) {
-        const pending = error?.code === "SEND_UNCERTAIN" && phoneClient.recovery("reauth");
-        if (pending) challenge = { phone, id: pending.challenge_id };
+        const pending = error?.code === "SEND_UNCERTAIN" && phoneClient.recovery("delete-reauth");
+        if (pending && !pending.expired) {
+          challenge = { phone, id: pending.challenge_id };
+          phoneInput.readOnly = true;
+        }
         setStatus(statusEl, phoneErrorText(error), "error");
       }
     } finally {
@@ -503,12 +569,13 @@ async function renderPhoneStep2() {
       stopCooldown();
       renderStep3();
     } catch (error) {
-      setStatus(statusEl, phoneErrorText(error), "error");
+      if (currentForm()) setStatus(statusEl, phoneErrorText(error), "error");
     } finally {
       verifyBtn.disabled = false;
       setBusy(false);
     }
   };
+  appendMethodSwitch(bodyEl.firstElementChild, onSwitch);
 }
 
 function renderNotice(message) {
@@ -667,23 +734,28 @@ async function executeDeletion() {
 
 // Choose the verification factor using the server-issued database token.
 // Keep the existing email path available if the factor cannot be confirmed.
-let deleteMethod = "unknown";
+let deleteEmail = null;
+function verifiedDeletionEmail() {
+  return deleteEmail?.token === getAppToken() ? deleteEmail.value : "";
+}
 async function resolveDeleteMethod() {
-  const claims = decodeJwtPayload(getAppToken());
+  const token = getAppToken();
+  const claims = decodeJwtPayload(token);
   const userId = claims?.id || claims?.sub;
   if (!userId) return "unknown";
   try {
     const db = decodeJwtPayload(await globalThis.SunlandDatabaseToken?.get?.());
-    const current = decodeJwtPayload(getAppToken());
-    if (!db || db.id !== userId || (current?.id || current?.sub) !== userId) return "unknown";
-    if (typeof db.email === "string" && db.email.includes("@")) return "email";
+    if (!db || db.id !== userId || getAppToken() !== token) return "unknown";
+    if (typeof db.email === "string" && db.email.includes("@")) {
+      deleteEmail = { token, value: db.email };
+      return "email";
+    }
     if (db.email === null) return "phone";
   } catch {}
   return "unknown";
 }
 
 function renderDeleteEntry(method) {
-  deleteMethod = method;
   const manual = document.getElementById("accountDeleteManual");
   if (openBtn) openBtn.hidden = method === "phone" && !globalThis.SunlandPhoneAuth;
   if (!manual) return;
@@ -728,6 +800,7 @@ export function initAccountDelete() {
   closeBtn = document.getElementById("accountDeleteCloseBtn");
   bodyEl = document.getElementById("accountDeleteBody");
   if (!dialog || !openBtn || !closeBtn || !bodyEl) return;
+  deleteEmail = null;
 
   openBtn.onclick = openDialog;
   closeBtn.onclick = closeDialog;

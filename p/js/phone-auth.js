@@ -2,13 +2,14 @@
   'use strict';
   const API = 'https://api.sunland.dev';
   const cool = new Map();
+  const sendPurposes = ['login','bind','change','reauth','delete-reauth'];
   const messages = {
     REGISTRATION_DISABLED:'暂未开放手机号新用户注册', CANARY_LIMITED:'本次短信验收额度已用完', CANARY_DENIED:'当前号码不在短信验收范围', RELEASE_CONFIG:'手机号发布配置暂不可用',
     INVALID_REQUEST:'请检查手机号和6位验证码', BUSY:'正在处理…', SESSION_CHANGED:'登录状态已变化，请重新进行安全验证',
     UNAUTHORIZED:'登录已失效，请重新登录', ACCOUNT_NOT_ACTIVE:'账号正在注销或已注销，无法登录', ACCOUNT_BANNED:'当前账号无法登录',
     SMS_DISABLED:'手机号认证暂未启用', IDENTITY_DISABLED:'手机号认证暂未启用', CAPTCHA_FAILED:'人机验证未完成，请重试',
-    REAUTH_INVALID:'安全验证已失效，请重新验证', REAUTH_REQUIRED:'请先完成安全验证', PHONE_CONFLICT:'该手机号暂时无法绑定，请使用其他号码',
-    EMAIL_CONFLICT:'该邮箱已注册，请使用其他邮箱', PHONE_ALREADY_BOUND:'请刷新手机号状态后重试', PHONE_NOT_BOUND:'请刷新手机号状态后重试',
+    REAUTH_INVALID:'安全验证已失效，请重新验证', REAUTH_REQUIRED:'请先完成安全验证', PHONE_CONFLICT:'该手机号已绑定其他账号，请使用其他号码',
+    EMAIL_CONFLICT:'该邮箱已注册，请使用其他邮箱', EMAIL_ALREADY_BOUND:'账号已绑定邮箱，请刷新绑定状态', PHONE_ALREADY_BOUND:'请刷新手机号状态后重试', PHONE_NOT_BOUND:'请刷新手机号状态后重试',
     ALTERNATIVE_LOGIN_REQUIRED:'请先验证其他可用登录方式', OPERATION_CONFLICT:'操作状态已变化，请刷新后重新验证',
     CHALLENGE_INVALID:'验证码错误或已过期，请重新获取', CHALLENGE_EXPIRED:'验证码已过期，请重新获取',
     CHALLENGE_USED:'验证码已使用，请重新获取', CHALLENGE_PENDING:'发送仍在处理中，请稍后再验证', CODE_INVALID:'验证码错误或已过期，请重新获取',
@@ -98,31 +99,32 @@
       try {
         const p=JSON.parse(value);
         if(!p||p.version!==1||typeof p.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(p.id)||
-          !['login','bind','change','reauth'].includes(p.purpose)||!Number.isSafeInteger(p.expiresAt)||p.expiresAt<0||
+          !sendPurposes.includes(p.purpose)||!Number.isSafeInteger(p.expiresAt)||p.expiresAt<0||
+          (p.action!==undefined && !(p.purpose==='reauth' && p.action==='bind-email'))||
           (p.operationId!==undefined && (p.purpose!=='login'||typeof p.operationId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(p.operationId)))||
           (p.verificationStarted!==undefined && (p.verificationStarted!==true || !p.operationId)))throw Error();
         return p;
       } catch { throw failure('SERVICE_UNAVAILABLE'); }
     }
-    function rememberPending(id,purpose,operationId) {
+    function rememberPending(id,purpose,operationId,action) {
       // Multiple clients in the same tab can finish CAPTCHA concurrently.
       if(pending())throw failure('SEND_UNCERTAIN');
-      const value=JSON.stringify({version:1,id,purpose,expiresAt:Date.now()+300000,...(operationId?{operationId}: {})});
+      const value=JSON.stringify({version:1,id,purpose,expiresAt:Date.now()+300000,...(operationId?{operationId}: {}),...(action?{action}:{})});
       try {global.sessionStorage.setItem(pendingKey,value);if(global.sessionStorage.getItem(pendingKey)!==value)throw Error();}
       catch {throw failure('SERVICE_UNAVAILABLE');}
     }
     function clearPending(id) {
       try {if(pending()?.id===id)global.sessionStorage.removeItem(pendingKey);} catch { /* fail closed on future sends */ }
     }
-    function recovery(purpose) {
+    function recovery(purpose, action) {
       const p=pending();
-      if(!p||p.purpose!==purpose)return null;
+      if(!p||p.purpose!==purpose||p.action!==action)return null;
       return {challenge_id:p.id,expires_in:Math.max(0,Math.floor((p.expiresAt-Date.now())/1000)),
         expired:p.expiresAt<=Date.now(),review_after:p.expiresAt+300000,operation_id:p.operationId||null,verification_started:p.verificationStarted===true};
     }
     function pendingRecovery() {
       const p=pending();
-      return p ? { purpose:p.purpose, ...recovery(p.purpose) } : null;
+      return p ? { purpose:p.purpose, ...recovery(p.purpose,p.action) } : null;
     }
     function acknowledgeReviewed(purpose,reviewed) {
       const p=pending();
@@ -149,8 +151,9 @@
       }catch(error){assert(snapshot);if(error?.code&&Object.hasOwn(messages,error.code))throw error;throw failure('NETWORK');}
       finally{global.clearTimeout(timer);controllers.delete(controller);}
     }
-    async function send(phone,purpose,reauth_token,registration) {
-      phone=normalizePhone(phone);if(!['login','bind','change','reauth'].includes(purpose))throw failure('INVALID_REQUEST');
+    async function send(phone,purpose,reauth_token,registration,action) {
+      phone=normalizePhone(phone);
+      if(!sendPurposes.includes(purpose)||(action!==undefined && !(purpose==='reauth' && action==='bind-email')))throw failure('INVALID_REQUEST');
       if(registration && (purpose!=='login'||typeof registration.email!=='string'||!/^\S+@\S+\.\S+$/.test(registration.email)||registration.email.length>254||typeof registration.operation_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(registration.operation_id)))throw failure('INVALID_REQUEST');
       if(sending)throw failure('BUSY');if(pending())throw failure('SEND_UNCERTAIN');if(cooldown(phone)>0)throw failure('RATE_LIMITED');sending=true;
       const snapshot=capture(),controller=new global.AbortController();controllers.add(controller);
@@ -159,10 +162,10 @@
         if(typeof geetest_token!=='string'||!geetest_token.length||geetest_token.length>4096)throw failure('CAPTCHA_FAILED');
         if(purpose!=='login'&&!snapshot.token)throw failure('UNAUTHORIZED');
         const challenge_id=global.crypto.randomUUID();
-        rememberPending(challenge_id,purpose,registration?.operation_id);
+        rememberPending(challenge_id,purpose,registration?.operation_id,action);
         let r;
         try {
-          r=await request('/v1/phone/send-code',{phone,purpose,geetest_token,challenge_id,...(reauth_token?{reauth_token}:{}),...(registration?{email:registration.email,operation_id:registration.operation_id}:{})},{auth:purpose!=='login',snapshot,deadlineMs:sendTimeoutMs});
+          r=await request('/v1/phone/send-code',{phone,purpose,geetest_token,challenge_id,...(action?{action}:{}),...(reauth_token?{reauth_token}:{}),...(registration?{email:registration.email,operation_id:registration.operation_id}:{})},{auth:purpose!=='login',snapshot,deadlineMs:sendTimeoutMs});
           if(r.success!==true||r.challenge_id!==challenge_id||!Number.isInteger(r.retry_after)||r.retry_after<0||r.retry_after>600||!Number.isInteger(r.expires_in)||r.expires_in<0||r.expires_in>300)throw failure('SERVICE_UNAVAILABLE');
         } catch(error) {
           if(error?.code==='SESSION_CHANGED')throw error;
@@ -180,9 +183,11 @@
       }finally{sending=false;controllers.delete(controller);}
     }
     return {capture,current,cancel,send,recovery,pendingRecovery,acknowledgeReviewed,
+      sendBindEmailReauth:phone=>send(phone,'reauth',undefined,undefined,'bind-email'),
       async status(){const r=await request('/v1/phone/status',{});
         if(typeof r.bound!=='boolean'||typeof r.has_email!=='boolean'||
-          (r.bound ? typeof r.phone!=='string'||!/^\+86 \*{7}\d{4}$/.test(r.phone) : r.phone!==null))throw failure('SERVICE_UNAVAILABLE');
+          (r.bound ? typeof r.phone!=='string'||!/^\+86 \*{7}\d{4}$/.test(r.phone) : r.phone!==null)||
+          (Object.hasOwn(r,'email') && (r.has_email ? typeof r.email!=='string'||!/^\S+@\S+\.\S+$/.test(r.email)||r.email.length>254 : r.email!==null)))throw failure('SERVICE_UNAVAILABLE');
         return r;},
       async refreshSession(){const snapshot=capture();const before=decode(snapshot.token);const r=await request('/refresh',{}, {snapshot});assert(snapshot);
         if(!r.user?.id||r.user.id!==(before?.id||before?.sub)||decode(r.token)?.id!==r.user.id)throw failure('UNAUTHORIZED');
@@ -228,6 +233,8 @@
         try{const token=await emailCaptcha({signal:controller.signal});assert(snapshot);return await request('/send-code',{email,token},{auth:false,snapshot});}finally{controllers.delete(controller);}},
       emailReauthSend:action=>request('/v1/phone/reauth/email/send',{action}),
       emailProof:(code,action)=>request('/v1/phone/reauth/email',{code,action}),
+      bindEmailSend:(email,reauth_token)=>request('/v1/phone/bind-email/send',{email,reauth_token}),
+      bindEmail:(email,code,reauth_token,operation_id)=>request('/v1/phone/bind-email',{email,code,reauth_token,operation_id}),
       async phoneProof(phone,challenge_id,code,action){const r=await request('/v1/phone/reauth/phone',{phone:normalizePhone(phone),challenge_id,code,action});if(typeof r.reauth_token==='string'&&r.reauth_token)clearPending(challenge_id);return r;},
       async mutate(action,data){if(!['bind','change','unbind'].includes(action))throw failure('INVALID_REQUEST');const r=await request('/v1/phone/'+action,{...data,...(data.phone?{phone:normalizePhone(data.phone)}:{}),operation_id:global.crypto.randomUUID()});if(r.ok===true&&data.challenge_id)clearPending(data.challenge_id);return r;},
     };

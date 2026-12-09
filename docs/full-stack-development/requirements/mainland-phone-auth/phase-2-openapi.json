@@ -35,7 +35,8 @@
                       "bind",
                       "change",
                       "reauth",
-                      "unbind"
+                      "unbind",
+                      "delete-reauth"
                     ]
                   },
                   "turnstile_token": {
@@ -46,12 +47,40 @@
                   "reauth_token": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "bind-email",
+                      "delete"
+                    ],
+                    "description": "reauth 配 bind-email；delete-reauth 可配 delete。"
+                  },
+                  "geetest_token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "challenge_id": {
+                    "type": "string",
+                    "format": "uuid"
                   }
                 },
                 "required": [
                   "phone",
-                  "purpose",
-                  "turnstile_token"
+                  "purpose"
+                ],
+                "oneOf": [
+                  {
+                    "required": [
+                      "geetest_token"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "turnstile_token"
+                    ]
+                  }
                 ]
               }
             }
@@ -623,7 +652,7 @@
             "ApplicationJWT": []
           }
         ],
-        "description": "应用JWT/原账号模型的增量接口；无Supabase Auth Session。",
+        "description": "delete 仅核验 delete-reauth challenge；bind-email 仅核验目的绑定到补绑邮箱的 challenge。",
         "requestBody": {
           "required": true,
           "content": {
@@ -650,7 +679,8 @@
                       "bind",
                       "change",
                       "unbind",
-                      "delete"
+                      "delete",
+                      "bind-email"
                     ]
                   }
                 },
@@ -1403,6 +1433,146 @@
           }
         }
       }
+    },
+    "/v1/phone/bind-email/send": {
+      "post": {
+        "operationId": "phone_bind_email_send",
+        "description": "需要现有应用 JWT 和同一会话已验证手机号签发的 bind-email 授权，账号当前无绑定邮箱。",
+        "security": [
+          {
+            "ApplicationJWT": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "reauth_token": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+                  }
+                },
+                "required": [
+                  "email",
+                  "reauth_token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "retry_after"
+                  ],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "retry_after": {
+                      "const": 60
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求未通过",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/phone/bind-email": {
+      "post": {
+        "operationId": "phone_bind_email",
+        "description": "需要现有应用 JWT 和同一会话已验证手机号签发的 bind-email 授权，账号当前无绑定邮箱。",
+        "security": [
+          {
+            "ApplicationJWT": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "reauth_token": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  },
+                  "operation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "email",
+                  "reauth_token",
+                  "code",
+                  "operation_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求未通过",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1465,7 +1635,9 @@
               "REGISTRATION_DISABLED",
               "CANARY_LIMITED",
               "CANARY_DENIED",
-              "RELEASE_CONFIG"
+              "RELEASE_CONFIG",
+              "EMAIL_ALREADY_BOUND",
+              "EMAIL_CONFLICT"
             ]
           },
           "error": {
@@ -1585,7 +1757,8 @@
         "required": [
           "bound",
           "phone",
-          "has_email"
+          "has_email",
+          "email"
         ],
         "properties": {
           "bound": {
@@ -1601,6 +1774,14 @@
           "has_email": {
             "type": "boolean",
             "description": "邮箱存在，不代表已完成本次身份验证"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "email",
+            "description": "当前会话所属账号的服务端邮箱记录。"
           }
         }
       },

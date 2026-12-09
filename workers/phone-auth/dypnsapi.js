@@ -1,7 +1,8 @@
 import { PhoneAuthError, requireSmsEnabled } from './errors.js';
 import { requestJson } from './http.js';
 
-const TEMPLATES = Object.freeze({ bind: '100004', change: '100002', unbind: '100005', reauth: '100005' });
+const TEMPLATES = Object.freeze({ bind: '100004', change: '100002', unbind: '100005', reauth: '100005',
+  'bind-email-reauth': '100005', 'delete-reauth': '100005' });
 
 const encoder = new TextEncoder();
 const hex = (bytes) => Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');

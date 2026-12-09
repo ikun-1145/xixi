@@ -4,7 +4,7 @@ const idPattern = /^[A-Za-z0-9][A-Za-z0-9@._+-]{0,127}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const hex = /^[0-9a-f]{64}$/;
 const keyId = /^[A-Za-z0-9_-]{1,64}$/;
-const purposes = new Set(['bind', 'change', 'unbind', 'delete']);
+const purposes = new Set(['bind', 'change', 'unbind', 'delete', 'bind-email']);
 const fail = (code, status = 400) => { throw new PhoneAuthError(code, status); };
 const toHex = bytes => [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2, '0')).join('');
 const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
@@ -32,7 +32,7 @@ function proofHash(token) {
 }
 const ERROR_STATUS = { INVALID_REQUEST:400, PHONE_KEY_MISMATCH:503, ACCOUNT_NOT_ACTIVE:403, ACCOUNT_BANNED:403,
   PHONE_CONFLICT:409, PHONE_ALREADY_BOUND:409, PHONE_NOT_BOUND:409, REAUTH_INVALID:403,
-  ALTERNATIVE_LOGIN_REQUIRED:409, OPERATION_CONFLICT:409, DELETION_CONFLICT:409, EMAIL_CONFLICT:409, REGISTRATION_DISABLED:403 };
+  ALTERNATIVE_LOGIN_REQUIRED:409, OPERATION_CONFLICT:409, DELETION_CONFLICT:409, EMAIL_CONFLICT:409, EMAIL_ALREADY_BOUND:409, REGISTRATION_DISABLED:403 };
 
 // Server only. No database credentials or raw phone numbers cross the public API.
 export function createPhoneIdentity(env, { rpc } = {}) {
@@ -53,13 +53,21 @@ export function createPhoneIdentity(env, { rpc } = {}) {
     return hmac(env.PHONE_AUTH_HMAC_KEY, 'sunland-phone-session:v1', token);
   };
   const lookupCheck = hmac(env.PHONE_IDENTITY_LOOKUP_KEY, 'sunland-phone-index-canary:v1', '');
-  async function call(action, data) {
+  async function call(action, data, otp) {
     try {
       const p_data = {...data, lookup_key_id:env.PHONE_IDENTITY_LOOKUP_KEY_ID, lookup_check:await lookupCheck};
-      const r = await (action === 'register_phone_only' ? rpc('sunland_phone_register_phone_only', { p_data }) :
-        rpc('sunland_phone_identity', { p_action:action, p_data }));
+      let r;
+      if (action === 'register_phone_only') {
+        r = await rpc('sunland_phone_register_phone_only', { p_data });
+      } else if (action === 'bind-email' || (action === 'grant' && data.purpose === 'bind-email')) {
+        r = await rpc('sunland_phone_bind_verified_email', { p_action:action === 'grant' ? 'grant' : 'bind', p_data, ...otp });
+      } else {
+        r = await rpc('sunland_phone_identity', { p_action:action, p_data });
+      }
       if (!r?.ok || !r.payload || typeof r.payload !== 'object' || Array.isArray(r.payload)) fail('IDENTITY_UNAVAILABLE', 503);
       if (r.payload.code !== 'OK') {
+        if (r.payload.code === 'INVALID') fail('CODE_INVALID',400);
+        if (r.payload.code === 'THROTTLED') fail('RATE_LIMITED',429);
         if (Object.hasOwn(ERROR_STATUS,r.payload.code)) fail(r.payload.code,ERROR_STATUS[r.payload.code]);
         fail('IDENTITY_UNAVAILABLE',503);
       }
@@ -160,6 +168,13 @@ export function createPhoneIdentity(env, { rpc } = {}) {
       const r = await call(action,{...data,...t,proof_hash:hash,...await operation(action,operationId,[userId,session,hash,t.phone_hash || null])});
       if (r.user_id !== userId || !Number.isSafeInteger(r.version)) fail('IDENTITY_UNAVAILABLE',503);
       return r;
+    },
+    async bindEmail({userId,sessionHash:session,reauthToken,email,code,operationId,otp}) {
+      const data = auth({userId,sessionHash:session,purpose:'bind-email'});
+      const hash = await proofHash(reauthToken);
+      const r = await call('bind-email',{...data,email,proof_hash:hash,
+        ...await operation('bind-email',operationId,[userId,session,hash,email,code])},otp);
+      if (r.user_id !== userId || !Number.isSafeInteger(r.version)) fail('IDENTITY_UNAVAILABLE',503);
     },
     async authorizeDelete({userId,sessionHash:session,reauthToken,operationId}) {
       const data = auth({userId,sessionHash:session,purpose:'delete'}); const hash = await proofHash(reauthToken);

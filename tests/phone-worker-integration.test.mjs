@@ -140,7 +140,7 @@ test('real Worker fetch integrates identity, original JWT/email/database-token a
    for(const invalid of ['invalid',await jwt({id:user,exp:1}),await jwt({id:user},'wrong-secret')]){
     assert.equal((await request('/v1/phone/status',{},invalid)).status,401);
    }
-   const r=await request('/v1/phone/status',{},token);assert.equal(r.status,200);assert.deepEqual(r.body,{bound:true,phone:'+86 *******0000',has_email:false});
+   const r=await request('/v1/phone/status',{},token);assert.equal(r.status,200);assert.deepEqual(r.body,{bound:true,phone:'+86 *******0000',has_email:false,email:null});
   });
   await t.test('original refresh and 15-minute database JWT accept phone identity and preserve Pro',async()=>{
    await db.query('update user_profiles set pro=true where user_id=$1',[user]);
@@ -181,7 +181,7 @@ test('real Worker fetch integrates identity, original JWT/email/database-token a
    // A separate SMS fixture for the next flow: clear only synthetic test state.
    // Real persistent budget/phone quarantine is never reset by application code.
    for(const k of [...store.data.keys()])if(k!=='account')store.data.delete(k);
-   const challenge=await send(phone,'reauth',auth);const g=await request('/v1/phone/reauth/phone',{phone,challenge_id:challenge,code:'123456',action:'delete'},auth);
+   const challenge=await send(phone,'delete-reauth',auth);const g=await request('/v1/phone/reauth/phone',{phone,challenge_id:challenge,code:'123456',action:'delete'},auth);
    assert.equal(g.status,200,JSON.stringify(g.body));
    const d=await request('/v1/phone/delete-authorize',{reauth_token:g.body.reauth_token,operation_id:crypto.randomUUID()},auth);assert.equal(d.status,200,JSON.stringify(d.body));
    assert.equal(d.body.ok,true);assert.equal((await db.query('select user_id from account_deletion_jobs where id=$1',[d.body.deletion_job_id])).rows[0].user_id,id);
