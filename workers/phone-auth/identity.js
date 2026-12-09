@@ -24,6 +24,40 @@ async function hmac(secret, domain, value) {
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name:'HMAC', hash:'SHA-256' }, false, ['sign']);
   return toHex(await crypto.subtle.sign('HMAC', key, enc.encode(`${domain}\0${value}`)));
 }
+// Called only by the named administrative service entrypoint.
+export async function lookupAdminPhone(env, phone) {
+  if (typeof phone !== 'string' || !/^\+861[3-9]\d{9}$/.test(phone)) fail('INVALID_REQUEST');
+  const secret = env.PHONE_IDENTITY_LOOKUP_KEY;
+  const id = env.PHONE_IDENTITY_LOOKUP_KEY_ID;
+  const databaseKey = env.SUPABASE_SECRET_KEY;
+  if (typeof secret !== 'string' || secret.length < 32 || !keyId.test(id ?? '') ||
+      !databaseKey || !env.SUPABASE_PROJECT_URL) fail('IDENTITY_CONFIG', 503);
+  async function read(table, filters) {
+    const url = new URL(`/rest/v1/${table}`, env.SUPABASE_PROJECT_URL);
+    url.search = new URLSearchParams(filters).toString();
+    const result = await fetch(url, {
+      headers: { apikey: databaseKey, ...(databaseKey.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${databaseKey}` }) },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!result.ok) fail('IDENTITY_UNAVAILABLE', 503);
+    const rows = await result.json();
+    if (!Array.isArray(rows) || rows.length > 1) fail('IDENTITY_UNAVAILABLE', 503);
+    return rows[0];
+  }
+  const config = await read('sunland_phone_auth_config', {
+    select: 'lookup_key_id,lookup_check', singleton: 'eq.true', limit: '1',
+  });
+  const canary = await hmac(secret, 'sunland-phone-index-canary:v1', '');
+  if (config?.lookup_key_id !== id || config.lookup_check !== canary) fail('IDENTITY_UNAVAILABLE', 503);
+  const hash = await hmac(secret, 'sunland-phone-index:v1', normalize(phone));
+  const match = await read('sunland_phone_identities', {
+    select: 'user_id,last4', phone_hash: `eq.${hash}`, lookup_key_id: `eq.${id}`, limit: '1',
+  });
+  if (!match) return { match: null };
+  if (!idPattern.test(match.user_id ?? '') || !/^\d{4}$/.test(match.last4 ?? '')) fail('IDENTITY_UNAVAILABLE', 503);
+  return { match: { userId: match.user_id, phoneMasked: `+86 *******${match.last4}`, phoneBound: true } };
+}
+
 const sha = async value => toHex(await crypto.subtle.digest('SHA-256', enc.encode(value)));
 const opaque = () => b64(crypto.getRandomValues(new Uint8Array(32)));
 function proofHash(token) {
