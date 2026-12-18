@@ -105,11 +105,13 @@ export class IdentityAuthority {
     refreshEndpoint = DEFAULT_REFRESH_ENDPOINT,
     now = () => Date.now(),
     verificationMaxAgeMs = DEFAULT_VERIFICATION_MAX_AGE_MS,
+    renewWebSession = false,
   } = {}) {
     this.fetchImpl = fetchImpl;
     this.refreshEndpoint = refreshEndpoint;
     this.now = now;
     this.verificationMaxAgeMs = verificationMaxAgeMs;
+    this.renewWebSession = renewWebSession;
     this._current = null;
     this._pending = null;
     this._pendingToken = null;
@@ -153,7 +155,8 @@ export class IdentityAuthority {
     }
 
     const current = this.current();
-    if (!force && current?.token === candidateToken && (!expected || current.userId === expected)) {
+    if (!force && current?.token === candidateToken && (!expected || current.userId === expected) &&
+        (retainToken || !this.renewWebSession || !globalThis.SunlandWebSession?.needsRenewal(candidateToken))) {
       return { ok: true, identity: current, reused: true };
     }
     if (current && current.token !== candidateToken) this._deactivateCurrent();
@@ -183,6 +186,7 @@ export class IdentityAuthority {
       generation,
       isCurrent,
       retainToken,
+      force,
     }).finally(() => {
       if (this._pending === pending) {
         this._pending = null;
@@ -193,10 +197,16 @@ export class IdentityAuthority {
     return pending;
   }
 
-  async _resolveFromServer({ token, cachedUser, expectedUserId, signal, generation, isCurrent, retainToken }) {
-    let response;
+  async _resolveFromServer({ token, cachedUser, expectedUserId, signal, generation, isCurrent, retainToken, force }) {
+    const sessions = globalThis.SunlandWebSession;
+    // Only callers that store a verified replacement may rotate the shared cookie.
+    const managed = this.renewWebSession && sessions?.sessionId(token);
+    const rotate = managed && (retainToken ? sessions.needsRenewal(token, 5000) : force || sessions.needsRenewal(token));
+    let response, renewed;
     try {
-      response = await this.fetchImpl(this.refreshEndpoint, {
+      if (rotate) {
+        ({ response, data: renewed } = await sessions.renew(token, { fetchImpl: this.fetchImpl, signal, isCurrent }));
+      } else response = await this.fetchImpl(this.refreshEndpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -211,23 +221,20 @@ export class IdentityAuthority {
     }
 
     if (!response?.ok) {
+      const status = response?.status ?? null;
+      const denied = status === 401 || status === 403;
+      const denial = status === 403 ? await response.json().catch(() => null) : null;
       if (generation !== this._generation || !isCurrent()) return { ok: false, reason: "stale-resolution" };
-      if (
-        generation === this._generation &&
-        (response?.status === 401 || response?.status === 403)
-      ) {
-        this._deactivateCurrent();
-      }
+      if (denied) this._deactivateCurrent();
       return {
         ok: false,
-        reason: response?.status === 401 || response?.status === 403
-          ? "invalid-token"
-          : "verification-unavailable",
-        status: response?.status ?? null,
+        reason: denial?.error === "ACCOUNT_BANNED" ? "account-banned"
+          : denied ? "invalid-token" : "verification-unavailable",
+        status,
       };
     }
 
-    const data = await response.json().catch(() => null);
+    const data = rotate ? renewed : await response.json().catch(() => null);
     if (generation !== this._generation || !isCurrent()) {
       return { ok: false, reason: "stale-resolution" };
     }
@@ -271,7 +278,7 @@ export class IdentityAuthority {
     // A storage event already delivered a credential. Verify it without
     // broadcasting another renewal to every tab (which would trigger a loop).
     const retainedPayload = retainToken ? decodeJwtPayload(token) : null;
-    if (extractIdentityValue(retainedPayload) === userId &&
+    if (!rotate && extractIdentityValue(retainedPayload) === userId &&
         typeof retainedPayload?.exp === "number" && retainedPayload.exp * 1000 > this.now() + 5000) {
       verifiedToken = token;
       tokenPayload = retainedPayload;

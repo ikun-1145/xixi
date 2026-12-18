@@ -1,0 +1,33 @@
+.web-devices-dialog {
+  box-sizing: border-box;
+  inline-size: min(28rem, calc(100% - 2rem));
+  max-block-size: calc(100% - 2rem);
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface, var(--bg));
+  color: var(--text);
+}
+.web-devices-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.web-devices-dialog h2 { margin-block: 0 .75rem; font-size: 1.2rem; }
+.web-devices-dialog ul { padding: 0; list-style: none; }
+.web-devices-dialog li, .web-devices-dialog > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .75rem;
+  margin-block-start: .5rem;
+}
+.web-devices-dialog li > span { margin-inline-end: auto; overflow-wrap: anywhere; }
+.web-devices-dialog button {
+  flex: 0 0 auto;
+  min-block-size: 2.75rem;
+  padding: .35rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.web-devices-dialog button:disabled { opacity: .6; cursor: wait; }

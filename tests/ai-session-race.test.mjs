@@ -64,6 +64,12 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
     syncFromCloud: async () => effects.push('sync'), checkActivation: async () => {},
     startActivationPolling: noop, loadChat: id => { context.currentId = id; effects.push('load-chat'); },
     showToast: () => effects.push('toast'), SUNLAND_LOGIN_STATE_MESSAGE: 'fixture',
+    showBannedAccountOverlay: () => {
+      effects.push('ban-overlay');
+      storage.removeItem('token');
+      storage.removeItem('user');
+      context.clearVerifiedSession();
+    },
     console: { log: noop, warn: noop, error: noop }, clearTimeout, Headers, AbortSignal,
     alert: () => effects.push('alert'), goToLogin: () => effects.push('login-redirect'),
     fetch: async () => Response.json({ ok: true }),
@@ -99,13 +105,14 @@ test('a late A refresh cannot overwrite a newer B login even before its storage 
   assert.deepEqual(app.effects, []);
 });
 
-for (const outcome of ['success', '401', 'timeout']) {
+for (const outcome of ['success', '401', 'ban', 'timeout']) {
   test(`checkLogin ignores late A ${outcome} after B login`, async () => {
     const app = harness();
     const pending = app.context.checkLogin({ waitForUserState: true });
     app.values.set('token', tokenFor('B'));
     app.values.set('user', JSON.stringify({ id: 'B' }));
-    if (outcome === 'timeout') app.refreshes[0].reject(new Error('fixture timeout'));
+    if (outcome === 'ban') app.refreshes[0].resolve(Response.json({ error: 'ACCOUNT_BANNED' }, { status: 403 }));
+    else if (outcome === 'timeout') app.refreshes[0].reject(new Error('fixture timeout'));
     else app.refreshes[0].resolve(outcome === '401' ? new Response('', { status: 401 }) : responseFor('A', 2));
     await pending;
     assert.equal(app.values.get('token'), tokenFor('B'));
@@ -125,6 +132,40 @@ test('logout in another tab revokes pending refresh and cannot be undone', async
   assert.equal(app.values.has('token'), false);
   assert.equal(app.context.session, null);
   assert.deepEqual(app.effects, []);
+});
+
+test('only a confirmed account ban shows the overlay during Web session recovery', async () => {
+  for (const [status, error, banned] of [
+    [403, 'ACCOUNT_BANNED', true],
+    [401, 'SESSION_INVALID', false],
+    [403, 'ACCOUNT_NOT_ACTIVE', false],
+  ]) {
+    const app = harness();
+    const pending = app.context.checkLogin();
+    app.refreshes[0].resolve(Response.json({ error }, { status }));
+    await pending;
+    assert.equal(app.values.has('token'), false);
+    assert.equal(app.effects.includes('ban-overlay'), banned);
+    assert.equal(app.effects.includes('toast'), !banned);
+  }
+});
+
+test('Web API denial shows the ban overlay only for the credential that was denied', async () => {
+  for (const switched of [false, true]) {
+    const app = harness();
+    const login = app.resolve();
+    app.refreshes[0].resolve(responseFor('A'));
+    await login;
+    const denial = deferred();
+    app.context.fetch = () => denial.promise;
+    const pending = app.context.authenticatedFetch('https://api.sunland.dev');
+    const nextToken = tokenFor('B');
+    if (switched) app.values.set('token', nextToken);
+    denial.resolve(Response.json({ error: 'ACCOUNT_BANNED' }, { status: 403 }));
+    assert.equal(await pending, null);
+    assert.equal(app.effects.includes('ban-overlay'), !switched);
+    assert.equal(app.storage.getItem('token'), switched ? nextToken : null);
+  }
 });
 
 test('storage login switches to B immediately without waiting for A refresh', async () => {

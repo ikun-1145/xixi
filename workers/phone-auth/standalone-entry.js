@@ -2,6 +2,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { lookupAdminPhone } from './identity.js';
 import { getUserFromRequest, getUserStatus, accountStatusRejection, applicationSigningSecret,
   signJWT, callIdentityRpc, readJsonBodyWithLimit, json } from 'sunland-production-auth-helpers';
+import * as applicationAuthority from 'sunland-production-auth-helpers';
 import { createPhoneAuthWorker } from './routes.js';
 import { requireAdmin } from './release-policy.js';
 import { PhoneAuthError } from './errors.js';
@@ -22,7 +23,9 @@ export class AdminPhoneLookup extends WorkerEntrypoint {
 }
 
 const hooks = { getUserFromRequest, getUserStatus, accountStatusRejection, applicationSigningSecret,
-  signJWT, callIdentityRpc, readJsonBodyWithLimit, json, createEmailOtp, sendPhoneReauthEmail };
+  signJWT, callIdentityRpc, readJsonBodyWithLimit, json, createEmailOtp, sendPhoneReauthEmail,
+  startVerifiedApplicationSession: applicationAuthority['startVerifiedApplicationSession'],
+  phoneSessionCors: applicationAuthority['phoneSessionCors'] };
 const worker = createPhoneAuthWorker({ fetch(request, env) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: json({}, 200, env).headers });
   return json({ error: 'Not found' }, 404, env);

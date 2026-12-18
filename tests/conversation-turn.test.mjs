@@ -91,7 +91,7 @@ test('Realtime waits for scoped JWT installation, refreshes it, and reconciles o
     accountBanRealtimeChannel: null, accountBanRealtimeUserId: null, accountBanRealtimeStart: null,
     accountRealtimeRefreshTimer: null, accountRealtimeReconnectTimer: null,
     accountRealtimeReconnectAttempts: 0, accountRealtimeAuth: Promise.resolve(), accountBanned: false,
-    sessionGeneration: 0, navigator: { onLine: true },
+    sessionGeneration: 0, navigator: { onLine: true }, localStorage: { getItem: () => "app-user" },
     window: { SunlandDatabaseToken: { get: async (expected, minimum) => {
       assert.equal(expected, owner);
       assert.equal(minimum, 300_000);

@@ -73,6 +73,15 @@ test("database token is validated, cached and bound to the current application u
   assert.equal(new Headers(calls[0].init.headers).get("authorization"), `Bearer ${appToken}`);
 });
 
+test("database-token exchange preserves a confirmed ban for the background account check", async () => {
+  const appToken = jwt({ id: "user-a", exp: Math.floor(Date.now() / 1000) + 3600 });
+  for (const code of ["ACCOUNT_BANNED", "ACCOUNT_NOT_ACTIVE"]) {
+    const instance = runtime({ appToken, fetchImpl: async () => response({ error: code }, 403) });
+    await assert.rejects(instance.api.get("user-a"),
+      error => error.status === 403 && error.code === (code === "ACCOUNT_BANNED" ? code : undefined));
+  }
+});
+
 test("a fresh login can exchange a database token without persisting or caching it", async () => {
   const now = Math.floor(Date.now() / 1000);
   const appToken = jwt({ id: "user-a", exp: now + 3600 });

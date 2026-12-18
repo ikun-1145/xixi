@@ -25,10 +25,13 @@
 
   <script defer src="p/js/site-i18n.js?v=20261204-stable"></script>
   <title>设置 - 霜蓝 AI</title>
+<script src="p/js/web-session.js?v=2"></script>
+<script src="p/js/web-devices.js?v=2"></script>
+<link rel="stylesheet" href="p/css/web-devices.css?v=1">
   <meta name="sunland-phone-settings-enabled" content="true">
   <meta name="sunland-turnstile-sitekey" content="0x4AAAAAAC_W2Wj2YdkrQiMf">
   <link rel="stylesheet" href="p/css/phone-auth.css">
-  <script defer src="p/js/phone-auth.js?v=20261208-bindings-1"></script>
+  <script defer src="p/js/phone-auth.js?v=20261212-web-session"></script>
   <script defer src="p/js/phone-settings.js?v=20261208-bindings-1"></script>
   <link rel="stylesheet" href="p/css/icons.css?v=20260829-1">
   <style>
@@ -1523,6 +1526,7 @@ body.dark .avatar-upload-hint {
         <div class="row-value" style="user-select:all;">956315733</div>
       </div>
       <div style="padding:16px;">
+        <button type="button" class="data-action-btn" id="webDevicesButton" hidden data-site-i18n-ignore>登录设备</button>
         <button class="btn-logout" onclick="logout()">退出登录</button>
       </div>
     </div>
@@ -1590,8 +1594,11 @@ body.dark .avatar-upload-hint {
       const epoch = payment.getState().identityVersion;
       try {
         const { userId } = await payment.getVerifiedDatabaseIdentity();
-        if (localStorage.getItem("token") !== token || payment.getState().identityVersion !== epoch) return null;
-        payment.setIdentity(userId, token);
+        const latest = localStorage.getItem("token");
+        if (payment.getState().identityVersion !== epoch ||
+            (latest !== token && !window.SunlandWebSession?.sameSession(token, latest))) return null;
+        settingsCredential = latest;
+        payment.setIdentity(userId, latest);
         return getUserFromToken();
       } catch {
         payment.markUnavailable();
@@ -2075,13 +2082,48 @@ async function editNickname() {
       }
     }
 
-    function logout() {
-      if (!confirm("确定退出登录？")) return;
+    function leaveSettings() {
       window.SunlandProPayment.setIdentity(null);
       window.SunlandDatabaseToken.clear();
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
       location.href = "ai.html";
+    }
+
+    let logoutPending = false;
+    async function logout() {
+      if (logoutPending || !confirm("确定退出登录？")) return;
+      logoutPending = true;
+      try {
+        const result = await window.SunlandWebSession.logout(localStorage.getItem("token"));
+        if (!result.cleared) return;
+        if (!result.revoked) alert(window.SunlandWebDevices.text('logoutError'));
+        leaveSettings();
+      } finally { logoutPending = false; }
+    }
+
+    const webDevicesButton = document.getElementById('webDevicesButton');
+    const webSessions = window.SunlandWebSession;
+    if (webSessions && window.SunlandWebDevices) {
+      let devicesEnabled = false;
+      const updateDevicesButton = () => {
+        webDevicesButton.hidden = !devicesEnabled || !webSessions.sessionId(localStorage.getItem('token'));
+        webDevicesButton.textContent = window.SunlandWebDevices.text('title');
+      };
+      void webSessions.capabilities().then(features => {
+        devicesEnabled = features?.device_management === true;
+        updateDevicesButton();
+      });
+      window.addEventListener('site-language-change', updateDevicesButton);
+      window.addEventListener('storage', updateDevicesButton);
+      webDevicesButton.onclick = async () => {
+        const token = localStorage.getItem('token');
+        const user = await ensureSettingsIdentity();
+        const value = localStorage.getItem('token');
+        if (!user || !webSessions.sameSession(token, value)) return;
+        window.SunlandWebDevices.open({ value, isCurrent: () => value === localStorage.getItem('token'),
+          onCurrentRemoved: async () => {
+            if ((await webSessions.logout(value)).cleared) leaveSettings();
+          } });
+      };
     }
 // ===== 夜间模式同步 + 自动模式 =====
 (function syncTheme() {

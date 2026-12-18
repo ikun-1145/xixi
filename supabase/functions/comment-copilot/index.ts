@@ -292,8 +292,10 @@ function summarizeAssistant(result: any): string {
 // 流式调用 + 聚合 SSE（PackyCode 非流式会丢内容，必须 stream）
 async function callAI(opts: {
   apiKey: string; baseUrl: string; model: string; input: any[]; useFormat: boolean;
-  instructions: string; temperature?: number;
+  instructions: string; temperature?: number; signal: AbortSignal;
 }): Promise<{ ok: boolean; status: number; text: string; id: string | null; errorCategory: string | null }> {
+  const signal = AbortSignal.any([opts.signal, AbortSignal.timeout(120000)]);
+  signal.throwIfAborted();
   const body: Record<string, unknown> = { model: opts.model, instructions: opts.instructions, input: opts.input, store: true, stream: true };
   if (typeof opts.temperature === "number") body.temperature = opts.temperature;
   if (opts.useFormat) body.text = { format: { type: "json_schema", name: "comment_copilot_result", strict: true, schema: RESULT_SCHEMA } };
@@ -301,17 +303,19 @@ async function callAI(opts: {
     method: "POST",
     headers: { "Authorization": `Bearer ${opts.apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(120000),
+    signal,
   });
   if (!res.ok || !res.body) {
     // Provider bodies can contain prompts, credentials or user content. Never read them for diagnostics.
+    void res.body?.cancel().catch(() => {});
+    signal.throwIfAborted();
     return { ok: false, status: res.status, text: "", id: null, errorCategory: "http_status" };
   }
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = "", text = "", doneText = "", id: string | null = null, failed = false;
   try {
-    while (true) {
+    readResponse: while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       buf += dec.decode(value, { stream: true });
@@ -321,7 +325,11 @@ async function callAI(opts: {
         const s = line.trim();
         if (!s.startsWith("data:")) continue;
         const d = s.slice(5).trim();
-        if (!d || d === "[DONE]") continue;
+        if (d === "[DONE]") {
+          void reader.cancel().catch(() => {});
+          break readResponse;
+        }
+        if (!d) continue;
         let e: any; try { e = JSON.parse(d); } catch (_e) { continue; }
         const tp = e?.type;
         if (tp === "response.output_text.delta" && typeof e.delta === "string") text += e.delta;
@@ -330,7 +338,9 @@ async function callAI(opts: {
         else if (tp === "response.failed" || tp === "error" || tp === "response.error") failed = true;
       }
     }
-  } catch (_e) { /* 流中断，用已收到的内容 */ }
+  } catch (_e) { /* 非超时或撤销的流中断，沿用已收到的内容 */ }
+  finally { reader.releaseLock(); }
+  signal.throwIfAborted();
   const finalText = (doneText || text).trim();
   if (!finalText && failed) return { ok: false, status: 502, text: "", id, errorCategory: "stream_failed" };
   return { ok: true, status: 200, text: finalText, id, errorCategory: null };
@@ -402,6 +412,47 @@ async function handleRequest(req: Request, trace: any): Promise<Response> {
   const apiKey = picked.apiKey;
   if (!apiKey) return json({ error: "AI 服务尚未配置，请稍后再试", code: "not_configured" }, 503);
 
+  let signal = req.signal;
+  const timeoutResponse = () => json({ error: "AI 服务连接超时，请稍后再试", code: "AI_TIMEOUT", trace_id: trace.traceId }, 504);
+  const admission = Deno.env.get("GENERATION_ADMISSION");
+  if (signal.aborted) return timeoutResponse();
+  if (admission === "observe" || admission === "enforce") {
+    const lease = crypto.randomUUID();
+    const deadline = AbortSignal.timeout(140000);
+    const { data, error } = await admin.rpc("sunland_generation_admit", {
+      p_user: userId, p_surface: "comment", p_request: lease, p_lease: lease,
+      p_enforce: admission === "enforce",
+    }).abortSignal(AbortSignal.timeout(7000));
+    if (error || data?.code !== "ACQUIRED") {
+      if (data?.code === "CONCURRENCY_LIMIT") {
+        trace.admissionCode = data.code;
+        return json({ error: "同时生成的任务已达上限", code: data.code }, 429);
+      }
+      if (data?.code === "ACCOUNT_UNAVAILABLE") return json({ error: "账号当前不可用", code: "account_not_active" }, 403);
+      return json({ error: "AI 服务暂时不可用", code: "GENERATION_UNAVAILABLE" }, 503);
+    }
+    const controller = new AbortController();
+    signal = AbortSignal.any([req.signal, deadline, controller.signal]);
+    const updateLease = (p_release: boolean) => admin.rpc("sunland_generation_lease", {
+      p_user: userId, p_lease: lease, p_release,
+    }).abortSignal(AbortSignal.timeout(7000));
+    let checking = false;
+    const timer = setInterval(async () => {
+      if (checking || signal.aborted) return;
+      checking = true;
+      try {
+        const status = await updateLease(false);
+        if (status.error || status.data?.code !== "ACTIVE") controller.abort();
+      } catch { controller.abort(); }
+      finally { checking = false; }
+    }, 5000);
+    trace.releaseGeneration = async () => {
+      clearInterval(timer);
+      await updateLease(true);
+    };
+  }
+
+  if (signal.aborted) return timeoutResponse();
   let remaining = -1;
   if (!isPro) {
     const quotaSpan = createSpan(trace.traceId, trace.rootSpanId, "QUOTA");
@@ -446,11 +497,11 @@ async function handleRequest(req: Request, trace: any): Promise<Response> {
     let r: { ok: boolean; status: number; text: string; id: string | null; errorCategory: string | null };
     const upstreamSpan = createSpan(trace.traceId, trace.rootSpanId, "AI_UPSTREAM");
     try {
-      r = await callAI({ apiKey, baseUrl, model, input, useFormat: useFormatTry, instructions, temperature: temperatureTry });
+      r = await callAI({ apiKey, baseUrl, model, input, useFormat: useFormatTry, instructions, temperature: temperatureTry, signal });
     } catch (_e) {
       trace.spans.push(finishSpan(upstreamSpan, "ERROR", "AI_TIMEOUT", { attempt, model_key: tone.model, error_category: "network_or_timeout" }));
       await refund();
-      return json({ error: "AI 服务连接超时，请稍后再试", code: "AI_TIMEOUT", trace_id: trace.traceId }, 504);
+      return timeoutResponse();
     }
     trace.spans.push(finishSpan(upstreamSpan, r.ok ? "OK" : "ERROR", r.ok ? null : "AI_UPSTREAM_ERROR",
       { attempt, model_key: tone.model, provider_status: r.status, error_category: r.errorCategory || "none" }));
@@ -493,10 +544,12 @@ Deno.serve(async (req: Request) => {
     response = await handleRequest(req, trace);
   } catch {
     response = json({ error: "服务暂时不可用，请稍后再试", code: "INTERNAL_ERROR", trace_id: traceId }, 500);
+  } finally {
+    await trace.releaseGeneration?.().catch(() => {});
   }
   const outcome = response.status >= 500 ? "ERROR" : response.status >= 400 ? "REJECTED" : "OK";
   const errorCode = response.status === 504 ? "AI_TIMEOUT" : response.status === 502 ? "AI_UPSTREAM_ERROR" :
-    response.status === 429 ? "QUOTA_EXCEEDED" : response.status === 401 ? "AUTH_INVALID" :
+    response.status === 429 ? trace.admissionCode ?? "QUOTA_EXCEEDED" : response.status === 401 ? "AUTH_INVALID" :
     response.status >= 500 ? "INTERNAL_ERROR" : null;
   trace.spans.unshift(finishSpan(root, outcome, errorCode));
   const headers = new Headers(response.headers);

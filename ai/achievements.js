@@ -7,7 +7,7 @@ const dialog = byId("detail");
 const grid = byId("grid");
 const select = byId("category");
 const checkbox = byId("notifications");
-const auth = new IdentityAuthority();
+const auth = new IdentityAuthority({ renewWebSession: true });
 const filters = [...document.querySelectorAll("[data-filter]")];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let identity;

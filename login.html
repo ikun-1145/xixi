@@ -7,6 +7,9 @@
   <script defer src="p/js/site-i18n.js?v=20261204-stable"></script>
 
 <title>登录霜蓝 AI</title>
+<script src="p/js/web-session.js?v=2"></script>
+<script src="p/js/web-devices.js?v=2"></script>
+<link rel="stylesheet" href="p/css/web-devices.css?v=1">
 <link rel="manifest" href="/manifest.json">
 
 <meta name="theme-color" content="#f7f9fa" media="(prefers-color-scheme: light)">
@@ -122,7 +125,7 @@ function normalizeLoginUser(data, fallbackEmail) {
 (function () {
   try {
     const tk = localStorage.getItem("token");
-    if (tk && isTokenUsable(tk)) {
+    if (tk && (isTokenUsable(tk) || window.SunlandWebSession?.sessionId(tk))) {
       const user = normalizeLoginUser({ token: tk }, "");
       if (user?.id) localStorage.setItem("user", JSON.stringify(user));
       location.replace(getPostLoginTarget());
@@ -378,7 +381,7 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
 
 <script src="ai/database-token-client.js"></script>
 <script src="ai/login-ban-status.js"></script>
-<script src="p/js/phone-auth.js?v=20261208-geetest-1"></script>
+<script src="p/js/phone-auth.js?v=20261212-web-session"></script>
 <script>
 (function () {
   // ====== 占位函数：保持与原 app.js 调用接口一致，避免登录逻辑报错 ======
@@ -805,14 +808,33 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
       }
     };
 
+    const webSession = window.SunlandWebSession;
+    const webDevices = window.SunlandWebDevices;
+    const serializeLogin = fn => webSession ? webSession.serialize(fn) : fn();
+    function resumeDeviceLogin(data, email, attempt, afterSave = () => {}) {
+      const conflict = webSession?.conflict(data);
+      if (!conflict || !webDevices || !currentLogin(attempt)) return false;
+      codeInput.value = phoneCodeInput.value = registerEmailCode.value = '';
+      webDevices.open({ conflict, isCurrent: () => currentLogin(attempt), onComplete: async result => {
+        const saved = await completeLogin(result, email, attempt);
+        if (saved) afterSave();
+        return saved;
+      } });
+      return true;
+    }
+
     async function completeLogin(data, email, attempt) {
+        if (webSession && (data.session_id || webSession.sessionId(data.token)) && !webSession.issued(data)) return false;
         const loginUser = normalizeLoginUser(data, email);
         if (!loginUser?.id) {
           msg.innerText = "暂时无法确认账号状态，请稍后再试";
           return;
         }
 
-        if (!currentLogin(attempt)) return false;
+        if (!currentLogin(attempt)) {
+          await webSession?.revokeIssued(data);
+          return false;
+        }
         msg.innerText = "正在检查账号状态...";
         let banStatus;
         try {
@@ -822,12 +844,18 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
           });
         } catch (statusError) {
           console.error("账号状态检查失败:", statusError);
-          msg.innerText = "暂时无法确认账号状态，请稍后再试";
+          await webSession?.revokeIssued(data);
+          if (currentLogin(attempt)) msg.innerText = "暂时无法确认账号状态，请稍后再试";
           return;
         }
 
-        if (!currentLogin(attempt)) return false;
+        if (!currentLogin(attempt)) {
+          await webSession?.revokeIssued(data);
+          return false;
+        }
         if (banStatus.isBanned) {
+          await webSession?.revokeIssued(data);
+          if (!currentLogin(attempt)) return false;
           localStorage.removeItem("token");
           localStorage.removeItem("user");
           msg.innerText = "账号已被封禁";
@@ -881,61 +909,78 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
       loginBtn.style.opacity = "0.6";
       let keepLocked = false;
       try {
-        const res = await fetch("https://api.sunland.dev/verify-code", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email,
-            code
-          })
-        });
-
-        let data;
-        try {
-          data = await res.json();
-        } catch (e) {
-          console.error("JSON解析失败:", e);
-          showError("服务器返回异常", {
-            detail: "接口未返回JSON"
+        await serializeLogin(async () => {
+          if (!currentLogin(attempt)) return;
+          const options = await webSession?.loginOptions();
+          if (!currentLogin(attempt)) return;
+          const res = await fetch("https://api.sunland.dev/verify-code", {
+            ...options,
+            method: "POST",
+            signal: options?.credentials === 'include' ? AbortSignal.timeout(12_000) : undefined,
+            headers: { "Content-Type": "application/json", ...options?.headers },
+            body: JSON.stringify({
+              email,
+              code
+            })
           });
-          return;
-        }
 
-        if (!currentLogin(attempt)) return;
-
-        if (!res.ok) {
-          let errMsg = data?.error || "服务器异常";
-
-          if (res.status === 400) {
-            msg.innerText = "请求错误：" + errMsg;
-          } else if (res.status === 401) {
-            showError("验证码错误或已过期", {
-              code: res.status,
-              detail: data?.error
+          let data;
+          try {
+            data = await res.json();
+          } catch (e) {
+            if (!currentLogin(attempt)) return;
+            console.error("JSON解析失败:", e);
+            showError("服务器返回异常", {
+              detail: "接口未返回JSON"
             });
-          } else if (res.status === 429) {
-            msg.innerText = "请求过于频繁，请稍后再试";
-          } else if (res.status >= 500) {
-            showError("服务器开小差了", {
-              code: res.status,
-              detail: data?.error
-            });
-          } else {
-            msg.innerText = errMsg + ` (${res.status})`;
+            return;
           }
 
-          console.error("登录接口错误:", res.status, data);
-          return;
-        }
+          if (!currentLogin(attempt)) {
+            await webSession?.revokeIssued(data);
+            return;
+          }
 
-        if (!data.token) {
-          msg.innerText = data.error || "验证码错误或已过期";
-          return;
-        }
+          if (!res.ok) {
+            if (res.status === 409 && resumeDeviceLogin(data, email, attempt)) return;
+            if (res.status === 429 && data?.error === 'DEVICE_FREQUENCY' && webDevices) {
+              msg.textContent = webDevices.text('frequency');
+              return;
+            }
+            let errMsg = data?.error || "服务器异常";
 
-        keepLocked = await completeLogin(data, email, attempt) === true;
+            if (res.status === 400) {
+              msg.innerText = "请求错误：" + errMsg;
+            } else if (res.status === 401) {
+              showError("验证码错误或已过期", {
+                code: res.status,
+                detail: data?.error
+              });
+            } else if (res.status === 429) {
+              msg.innerText = "请求过于频繁，请稍后再试";
+            } else if (res.status >= 500) {
+              showError("服务器开小差了", {
+                code: res.status,
+                detail: data?.error
+              });
+            } else {
+              msg.innerText = errMsg + ` (${res.status})`;
+            }
+
+            console.error("登录接口错误:", res.status);
+            return;
+          }
+
+          if (!data.token) {
+            msg.innerText = data.error || "验证码错误或已过期";
+            return;
+          }
+
+          keepLocked = await completeLogin(data, email, attempt) === true;
+        });
 
       } catch (e) {
+        if (!currentLogin(attempt)) return;
         console.error("登录异常:", e);
 
         if (e.message && e.message.includes("fetch")) {
@@ -969,14 +1014,23 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
       phoneNotice = null; msg.classList.remove('ok');
       loginPending = true; loginBtn.disabled = true; let completed = false;
       try {
-        const result = loginMode === 'register'
-          ? await phoneClient.register(challenge.phone, challenge.id, phoneCodeInput.value, registrationEmail, registerEmailCode.value, challenge.operationId)
-          : await phoneClient.login(challenge.phone, challenge.id, phoneCodeInput.value);
-        if (!currentLogin(attempt)) return;
-        completed = await completeLogin(result, '', attempt) === true;
-        if (completed) phoneClient.acknowledgeLoginSaved(challenge.id);
+        await serializeLogin(async () => {
+          if (!currentLogin(attempt) || !challenge) return;
+          const challengeId = challenge.id;
+          const result = loginMode === 'register'
+            ? await phoneClient.register(challenge.phone, challenge.id, phoneCodeInput.value, registrationEmail, registerEmailCode.value, challenge.operationId)
+            : await phoneClient.login(challenge.phone, challenge.id, phoneCodeInput.value);
+          if (!currentLogin(attempt)) {
+            await webSession?.revokeIssued(result);
+            return;
+          }
+          if (resumeDeviceLogin(result, '', attempt, () => phoneClient.acknowledgeLoginSaved(challengeId))) return;
+          completed = await completeLogin(result, '', attempt) === true;
+          if (completed) phoneClient.acknowledgeLoginSaved(challengeId);
+        });
       } catch (error) {
         if (currentLogin(attempt)) {
+          if (error?.deviceFrequency && webDevices) { msg.textContent = webDevices.text('frequency'); return; }
           phoneMessage(error.code === 'PHONE_CONFLICT' && loginMode === 'register' ? '该手机号已注册，请登录' : loginMode === 'register' ? '验证未完成，请检查登录状态后再操作' : '', loginMode === 'register' && !['EMAIL_CONFLICT','CODE_INVALID'].includes(error.code) ? null : error);
           if (loginMode === 'register') { challenge = null; phoneCodeInput.value = ''; registerEmailCode.value = ''; }
           if (!['CODE_INVALID','CHALLENGE_PENDING','VERIFY_UNCERTAIN'].includes(error.code)) { challenge = null; phoneCodeInput.value = ''; }
@@ -1109,21 +1163,29 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
         let completed = false;
         const challengeId = step === 'phone' ? challenge.id : verified.id;
         try {
-          const result = step === 'phone'
-            ? await phoneClient.unifiedVerify(challenge.phone, challenge.id, phoneCodeInput.value, operationId, proof)
-            : directRegistration() ? await phoneClient.unifiedRegisterPhone(verified.phone, verified.id, operationId, proof)
-            : await phoneClient.unifiedRegister(verified.phone, verified.id, operationId, proof, verified.email, registerEmailCode.value);
-          if (!currentLogin(attempt)) return;
-          if (step === 'phone' && result?.status === 'registration_required' && Number.isInteger(result.expires_in) && result.expires_in > 0) {
-            verified = {phone:challenge.phone, id:challenge.id, expiresAt:Date.now()+result.expires_in*1000,
-              phoneOnly:result.phone_only === true && typeof phoneClient.unifiedRegisterPhone === 'function'};
-            msg.textContent = ''; phoneNotice = null; showStep('registration'); (verified.phoneOnly ? loginBtn : registerEmail).focus(); return;
-          }
-          if (result?.status !== 'authenticated') throw new Error('Invalid response');
-          completed = await completeLogin(result, '', attempt) === true;
-          if (completed) phoneClient.acknowledgeLoginSaved(challengeId);
+          await serializeLogin(async () => {
+            if (!currentLogin(attempt) || (step === 'phone' && !challenge)) return;
+            const result = step === 'phone'
+              ? await phoneClient.unifiedVerify(challenge.phone, challenge.id, phoneCodeInput.value, operationId, proof)
+              : directRegistration() ? await phoneClient.unifiedRegisterPhone(verified.phone, verified.id, operationId, proof)
+              : await phoneClient.unifiedRegister(verified.phone, verified.id, operationId, proof, verified.email, registerEmailCode.value);
+            if (!currentLogin(attempt)) {
+              await webSession?.revokeIssued(result);
+              return;
+            }
+            if (step === 'phone' && result?.status === 'registration_required' && Number.isInteger(result.expires_in) && result.expires_in > 0) {
+              verified = {phone:challenge.phone, id:challenge.id, expiresAt:Date.now()+result.expires_in*1000,
+                phoneOnly:result.phone_only === true && typeof phoneClient.unifiedRegisterPhone === 'function'};
+              msg.textContent = ''; phoneNotice = null; showStep('registration'); (verified.phoneOnly ? loginBtn : registerEmail).focus(); return;
+            }
+            if (resumeDeviceLogin(result, '', attempt, () => phoneClient.acknowledgeLoginSaved(challengeId))) return;
+            if (result?.status !== 'authenticated') throw new Error('Invalid response');
+            completed = await completeLogin(result, '', attempt) === true;
+            if (completed) phoneClient.acknowledgeLoginSaved(challengeId);
+          });
         } catch (error) {
           if (currentLogin(attempt)) {
+            if (error?.deviceFrequency && webDevices) { msg.textContent = webDevices.text('frequency'); return; }
             if (error?.code === 'EMAIL_CONFLICT') { phoneNotice = null; msg.textContent = tr('该邮箱已注册，请使用原邮箱账号登录'); }
             else phoneMessage('', error);
           }

@@ -136,13 +136,19 @@
     const current=s=>s.epoch===epoch&&s.token===getToken();
     const assert=s=>{if(!current(s))throw failure('SESSION_CHANGED');};
     function cancel(){epoch++;for(const controller of controllers)controller.abort();controllers.clear();}
-    async function request(path,input,{auth=true,snapshot=capture(),deadlineMs=timeoutMs}={}) {
+    async function request(path,input,{auth=true,snapshot=capture(),deadlineMs=timeoutMs,issueSession=false}={}) {
       assert(snapshot);if(auth&&!snapshot.token)throw failure('UNAUTHORIZED');
       const controller=new global.AbortController();controllers.add(controller);let timer;
       try {
         const result=await Promise.race([(async()=>{
-          const res=await fetchImpl(API+path,{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+snapshot.token}:{})},body:JSON.stringify(input),signal:controller.signal});
-          const data=await res.json();assert(snapshot);
+          const options = issueSession ? await global.SunlandWebSession?.loginOptions(fetchImpl) : null;
+          assert(snapshot);
+          const res=await fetchImpl(API+path,{method:'POST',credentials:options?.credentials ?? 'omit',redirect:'error',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+snapshot.token}:{}),...options?.headers},body:JSON.stringify(input),signal:controller.signal});
+          const data=await res.json();
+          if (issueSession && !current(snapshot)) await global.SunlandWebSession?.revokeIssued(data);
+          assert(snapshot);
+          if (issueSession && res.status === 409 && global.SunlandWebSession?.conflict(data)) return data;
+          if (issueSession && res.status === 429 && data?.error === 'DEVICE_FREQUENCY') throw Object.assign(failure('RATE_LIMITED'), { deviceFrequency: true });
           if(!res.ok){const code=Object.hasOwn(messages,data?.code)?data.code:res.status===401?'UNAUTHORIZED':'SERVICE_UNAVAILABLE';throw failure(code);}
           if(!data||typeof data!=='object'||Array.isArray(data))throw failure('SERVICE_UNAVAILABLE');
           return data;
@@ -189,8 +195,13 @@
           (r.bound ? typeof r.phone!=='string'||!/^\+86 \*{7}\d{4}$/.test(r.phone) : r.phone!==null)||
           (Object.hasOwn(r,'email') && (r.has_email ? typeof r.email!=='string'||!/^\S+@\S+\.\S+$/.test(r.email)||r.email.length>254 : r.email!==null)))throw failure('SERVICE_UNAVAILABLE');
         return r;},
-      async refreshSession(){const snapshot=capture();const before=decode(snapshot.token);const r=await request('/refresh',{}, {snapshot});assert(snapshot);
-        if(!r.user?.id||r.user.id!==(before?.id||before?.sub)||decode(r.token)?.id!==r.user.id)throw failure('UNAUTHORIZED');
+      async refreshSession(){const snapshot=capture();const before=decode(snapshot.token);
+        const sessions = global.SunlandWebSession;
+        const r = sessions?.sessionId(snapshot.token)
+          ? (await sessions.renew(snapshot.token, { isCurrent: () => current(snapshot), fetchImpl })).data
+          : await request('/refresh',{}, {snapshot});
+        assert(snapshot);
+        if(!r?.user?.id||r.user.id!==(before?.id||before?.sub)||decode(r.token)?.id!==r.user.id)throw failure('UNAUTHORIZED');
         global.localStorage.setItem('token',r.token);
         let old={};try{old=JSON.parse(global.localStorage.getItem('user')||'{}');}catch{}
         global.localStorage.setItem('user',JSON.stringify({...((old?.id===r.user.id)?old:{}),...r.user}));
@@ -204,27 +215,27 @@
         if(r.ok!==true||typeof r.deletion_job_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(r.deletion_job_id)||
           typeof r.deletion_token!=='string'||!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(r.deletion_token)||r.expires_in!==600)throw failure('SERVICE_UNAVAILABLE');
         return r;},
-      async login(phone,challenge_id,code){try{return await request('/v1/phone/verify-code',{phone:normalizePhone(phone),challenge_id,code,operation_id:global.crypto.randomUUID()},{auth:false});}catch(error){if(['NETWORK','TIMEOUT','SERVICE_UNAVAILABLE'].includes(error.code))throw failure('VERIFY_UNCERTAIN');throw error;}},
+      async login(phone,challenge_id,code){try{return await request('/v1/phone/verify-code',{phone:normalizePhone(phone),challenge_id,code,operation_id:global.crypto.randomUUID()},{auth:false,issueSession:true});}catch(error){if(['NETWORK','TIMEOUT','SERVICE_UNAVAILABLE'].includes(error.code))throw failure('VERIFY_UNCERTAIN');throw error;}},
       async unifiedVerify(phone,challenge_id,code,operation_id,proof){
-        try{return await request('/v1/phone/unified/verify',{phone:'+86'+normalizePhone(phone),challenge_id,code,operation_id,proof},{auth:false});}
+        try{return await request('/v1/phone/unified/verify',{phone:'+86'+normalizePhone(phone),challenge_id,code,operation_id,proof},{auth:false,issueSession:true});}
         catch(error){if(['NETWORK','TIMEOUT','SERVICE_UNAVAILABLE'].includes(error.code))throw failure('VERIFY_UNCERTAIN');throw error;}
       },
       async unifiedEmailSend(phone,challenge_id,operation_id,proof,email){
         return request('/v1/phone/unified/email/send',{phone:'+86'+normalizePhone(phone),challenge_id,operation_id,proof,email},{auth:false});
       },
       async unifiedRegister(phone,challenge_id,operation_id,proof,email,email_code){
-        try{return await request('/v1/phone/unified/register',{phone:'+86'+normalizePhone(phone),challenge_id,operation_id,proof,email,email_code},{auth:false});}
+        try{return await request('/v1/phone/unified/register',{phone:'+86'+normalizePhone(phone),challenge_id,operation_id,proof,email,email_code},{auth:false,issueSession:true});}
         catch(error){if(['NETWORK','TIMEOUT','SERVICE_UNAVAILABLE'].includes(error.code))throw failure('VERIFY_UNCERTAIN');throw error;}
       },
       async unifiedRegisterPhone(phone,challenge_id,operation_id,proof){
-        try{return await request('/v1/phone/unified/register-phone',{phone:'+86'+normalizePhone(phone),challenge_id,operation_id,proof},{auth:false});}
+        try{return await request('/v1/phone/unified/register-phone',{phone:'+86'+normalizePhone(phone),challenge_id,operation_id,proof},{auth:false,issueSession:true});}
         catch(error){if(['NETWORK','TIMEOUT','SERVICE_UNAVAILABLE'].includes(error.code))throw failure('VERIFY_UNCERTAIN');throw error;}
       },
       async register(phone,challenge_id,code,email,email_code,operation_id){
         const p=pending();
         if(!p||p.id!==challenge_id||p.operationId!==operation_id||p.verificationStarted)throw failure('VERIFY_UNCERTAIN');
         try {const value=JSON.stringify({...p,verificationStarted:true});global.sessionStorage.setItem(pendingKey,value);if(global.sessionStorage.getItem(pendingKey)!==value)throw Error();} catch {throw failure('SERVICE_UNAVAILABLE');}
-        try{return await request('/v1/phone/verify-code',{phone:normalizePhone(phone),challenge_id,code,email,email_code,operation_id},{auth:false});}
+        try{return await request('/v1/phone/verify-code',{phone:normalizePhone(phone),challenge_id,code,email,email_code,operation_id},{auth:false,issueSession:true});}
         catch(error){if(['NETWORK','TIMEOUT','SERVICE_UNAVAILABLE'].includes(error.code))throw failure('VERIFY_UNCERTAIN');throw error;}
       },
       acknowledgeLoginSaved(challenge_id){clearPending(challenge_id);},

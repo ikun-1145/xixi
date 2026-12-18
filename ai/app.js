@@ -233,6 +233,10 @@ async function authenticatedFetch(url, init = {}, _retried = false, requestIdent
   if (res.status === 403) {
     const denial = await res.clone().json().catch(() => null);
     if (!isCurrentRequest()) return null;
+    if (denial?.error === "ACCOUNT_BANNED" && token === localStorage.getItem("token")) {
+      showBannedAccountOverlay();
+      return null;
+    }
     const code = denial?.code || denial?.error?.code || denial?.error;
     if (code === "PRO_REQUIRED" && window.SunlandProPayment?.isCurrent(membershipRequest, false)) {
       window.SunlandProPayment.requireProFree();
@@ -814,7 +818,7 @@ import { preserveSunlandLegacyState } from './sunland-legacy-migration.js';
 import { availableFor, findModel, loadModelCatalog } from './model-catalog.js';
 import { createTraceContext, observeTraceResponse, traceparentFor } from './trace-context.js?v=20260927-2';
 
-const identityAuthority = new IdentityAuthority();
+const identityAuthority = new IdentityAuthority({ renewWebSession: true });
 const sunlandDiagnosticsRuntime = createSunlandDiagnosticsRuntime({
   getIdentity: getCurrentVerifiedIdentity,
   storageRef: localStorage,
@@ -1013,7 +1017,16 @@ async function startAccountBanRealtime(userId) {
   const start = { userId, promise: null };
   let token;
   const authenticate = async () => {
-    const next = await window.SunlandDatabaseToken?.get?.(userId, 5 * 60_000);
+    const appToken = localStorage.getItem("token");
+    let next;
+    try {
+      next = await window.SunlandDatabaseToken?.get?.(userId, 5 * 60_000);
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (error?.code !== "ACCOUNT_BANNED" || appToken !== localStorage.getItem("token")) throw error;
+      showBannedAccountOverlay();
+      return;
+    }
     if (!isCurrent()) return;
     if (!next) throw new Error("realtime-database-token-unavailable");
     if (next === token) return;
@@ -1148,6 +1161,7 @@ async function resolveIdentityResult({ token, expectedUserId = null, force = fal
     isCurrent: () => isSessionStateCurrent(state, session?.identity),
   });
   if (!isSessionStateCurrent(state, result.identity)) return { ok: false, reason: "stale-resolution" };
+  if (result.reason === "account-banned") showBannedAccountOverlay();
   if (!result.ok) return result;
   if (!isVerifiedIdentity(result.identity)) return { ok: false, reason: "stale-resolution" };
   if (!persistVerifiedIdentity(result.identity, state)) return { ok: false, reason: "stale-resolution" };

@@ -6,6 +6,7 @@
 <script defer src="p/js/site-i18n-extra.js?v=20260808-2"></script>
 <script defer src="p/js/site-i18n.js?v=20260808-2"></script>
 <title>护福宝 HuFuBao · 福瑞评论区 AI 嘴替</title>
+<script src="p/js/web-session.js?v=1"></script>
 <meta name="description" content="护福宝是一款为福瑞（Furry）创作者打造的 AI 评论助手，帮你识别评论意图、看懂互联网黑话、分析攻击方式，给出更聪明、更高情商的回复建议，让每一次回应都更从容。">
 <meta name="keywords" content="护福宝,HuFuBao,福瑞,furry,评论助手,AI 回复,黑话识别,评论区">
 <meta property="og:title" content="护福宝 · 你的福瑞评论区 AI 嘴替">
@@ -246,42 +247,48 @@ function isExpired(tk){
   if(!p.exp) return false;
   return p.exp * 1000 < Date.now() + 5000;
 }
-async function refreshToken(){
-  const old = localStorage.getItem('token');
-  if(!old) return null;
+async function refreshToken(old){
+  if(!old || localStorage.getItem('token') !== old) throw new Error('session_changed');
+  const sessions = window.SunlandWebSession;
+  const managed = sessions?.sessionId(old);
   try{
-    const res = await fetch(REFRESH_URL, {
+    const renewed = managed ? await sessions.renew(old) : null;
+    const res = renewed?.response ?? await fetch(REFRESH_URL, {
       method:'POST',
       headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + old }
     });
-    if(!res.ok) return null;
-    const data = await res.json().catch(()=>({}));
-    if(data && data.token){
+    if(!res.ok){
+      if(managed && res.status !== 401 && res.status !== 403) throw new Error('session_unavailable');
+      return null;
+    }
+    const data = renewed ? renewed.data : await res.json().catch(()=>null);
+    if(localStorage.getItem('token') !== old) throw new Error('session_changed');
+    if(data?.token){
       localStorage.setItem('token', data.token);
       if(data.user) localStorage.setItem('user', JSON.stringify(data.user));
       return data.token;
     }
-  }catch{}
+    if(managed) throw new Error('session_unavailable');
+  }catch(error){
+    if(managed || error.message === 'session_changed') throw error;
+  }
   return null;
 }
-async function getFreshToken(){
-  let t = localStorage.getItem('token');
-  if(!t) return null;
-  if(isExpired(t)){
-    const n = await refreshToken();
-    if(n){
-      t = n;
-    }else{
-      // 刷新失败：说明本地这枚 token 已彻底失效，必须清掉。
-      // 否则它会一直留在 localStorage 里，导致后续点击“去登录”跳转到
-      // login.html 时，被那边的“已登录守卫”误判为已登录并立即弹回本页，
-      // 表现为“点了去登录却又回到当前页面”。
-      try{ localStorage.removeItem('token'); }catch{}
-      try{ localStorage.removeItem('user'); }catch{}
-      return null;
-    }
+function clearExpiredToken(value){
+  if(localStorage.getItem('token') !== value) throw new Error('session_changed');
+  if(window.SunlandWebSession) window.SunlandWebSession.clear(value);
+  else{
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
   }
-  return t;
+}
+async function getFreshToken(){
+  const token = localStorage.getItem('token');
+  if(!token) return null;
+  if(!isExpired(token) && !window.SunlandWebSession?.needsRenewal(token)) return token;
+  const renewed = await refreshToken(token);
+  if(!renewed) clearExpiredToken(token);
+  return renewed;
 }
 
 /* ---------- 调用 Edge Function ---------- */
@@ -301,19 +308,23 @@ async function callFn(body, _retried = false, traceContext = createTraceContext(
     body: JSON.stringify(body)
   });
 
+  const current = () => {
+    const latest = localStorage.getItem('token');
+    return latest === token || window.SunlandWebSession?.sameSession(token, latest);
+  };
+  if(!current()) throw new Error('session_changed');
   if(res.status === 401 && !_retried){
-    const n = await refreshToken();
+    const latest = localStorage.getItem('token');
+    const n = latest === token ? await refreshToken(token) : latest;
     if(n) return callFn(body, true, traceContext);
-    // 刷新失败，token 已彻底失效，清掉本地残留，避免 login.html 的
-    // “已登录守卫”把它当成有效登录状态而把用户直接弹回本页。
-    try{ localStorage.removeItem('token'); }catch{}
-    try{ localStorage.removeItem('user'); }catch{}
+    clearExpiredToken(token);
     showLogin();
     throw new Error('unauthorized');
   }
 
   let data = null;
   try{ data = await res.json(); }catch{}
+  if(!current()) throw new Error('session_changed');
   return { ok: res.ok, status: res.status, data: data || {},
     traceId: observeTraceResponse('comment-copilot', res, traceContext?.traceId) };
 }

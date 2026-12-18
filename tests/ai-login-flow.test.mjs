@@ -168,7 +168,7 @@ test('login.html safely returns a completed login to verify.html', () => {
 });
 
 test('ai app resolves one verified identity before restoring user data', () => {
-  assert.match(aiAppJs, /const identityAuthority = new IdentityAuthority\(\)/);
+  assert.match(aiAppJs, /const identityAuthority = new IdentityAuthority\(\{ renewWebSession: true \}\)/);
   assert.match(aiAppJs, /await identityAuthority\.resolve\(\{/);
   assert.match(aiAppJs, /userId: session\.userId/);
   assert.doesNotMatch(aiAppJs, /normalizeStoredUser|session\.user\.id/);

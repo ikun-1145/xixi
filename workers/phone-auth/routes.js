@@ -51,6 +51,9 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
     async fetch(request, env, executionContext) {
       const path = new URL(request.url).pathname;
       const route = path.startsWith(PREFIX) ? path.slice(PREFIX.length) : '';
+      if (request.method === 'OPTIONS' && ROUTES.has(route) && hooks.phoneSessionCors) {
+        return hooks.phoneSessionCors(await existingWorker.fetch(request,env,executionContext),request,env);
+      }
       if (!ROUTES.has(route) || request.method === 'OPTIONS') return existingWorker.fetch(request, env, executionContext);
       try {
         if (request.method !== 'POST') throw new PhoneAuthError('INVALID_REQUEST', 405);
@@ -73,6 +76,14 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           const secret = hooks.applicationSigningSecret(env);
           if (typeof secret !== 'string' || !secret.trim()) throw new PhoneAuthError('IDENTITY_CONFIG', 503);
           return secret;
+        }
+        async function loginResponse(result, extra) {
+          const required = env.SESSION_DEVICE_ENABLED === 'true' && env.SESSION_REQUIRE_DEVICE === 'true';
+          const v2 = await hooks.startVerifiedApplicationSession?.(request,env,result.user_id,extra);
+          if (v2) return v2;
+          if (required) throw new PhoneAuthError('IDENTITY_UNAVAILABLE',503);
+          const user = {id:result.user_id,email:result.email};
+          return respond({...extra,token:await hooks.signJWT(user,signingSecret()),user});
         }
         async function authenticated(operation = 'protected') {
           const user = await hooks.getUserFromRequest(request, env);
@@ -106,14 +117,13 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             const state = await hooks.getUserStatus(env,result.user_id);
             const rejection = hooks.accountStatusRejection(state);
             if (rejection) throw new PhoneAuthError(['ACCOUNT_NOT_ACTIVE','ACCOUNT_BANNED'].includes(rejection.error) ? rejection.error : 'IDENTITY_UNAVAILABLE',rejection.status);
-            const user = {id:result.user_id,email:result.email};
-            return {token:await hooks.signJWT(user,signingSecret()),user,onboarding:result.onboarding,is_new_user:result.is_new_user};
+            return loginResponse(result,{status:'authenticated',onboarding:result.onboarding,is_new_user:result.is_new_user});
           }
           if (route === 'unified/verify') {
             code(input.code);
             await sms.checkUnifiedPhoneCode(env,{phone:input.phone,purpose:'login',challenge_id:input.challenge_id,code:input.code},context,
               {proofHash,operationId:input.operation_id});
-            try { return respond({status:'authenticated',...await issueSession(await identity.login({phone:input.phone,operationId:input.operation_id}))}); }
+            try { return await issueSession(await identity.login({phone:input.phone,operationId:input.operation_id})); }
             catch (error) {
               if (!(error instanceof PhoneAuthError) || error.code !== 'REGISTRATION_DISABLED') throw error;
               if (env.PHONE_NEW_REGISTRATION_ENABLED !== 'true') throw error;
@@ -127,7 +137,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             if (env.PHONE_ONLY_REGISTRATION_ENABLED !== 'true') throw new PhoneAuthError('REGISTRATION_DISABLED',403);
             await sms.requireUnifiedPhoneProof(env,{...proofInput,action:'register-phone'},context);
             const result = await identity.login({phone:input.phone,operationId:input.operation_id,phoneOnly:true});
-            return respond({status:'authenticated',...await issueSession(result)});
+            return issueSession(result);
           }
           email(input.email);
           if (route === 'unified/email/send') {
@@ -150,7 +160,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           const codeHash = await otpDigest(secret,'code',`${subjectEmail}:${c.payload.request_id}:${bound}`);
           const result = await identity.login({phone:input.phone,email:input.email,operationId:input.operation_id,
             unifiedOtp:{p_subject:subject,p_ip:ip,p_request_id:c.payload.request_id,p_code_hash:codeHash}});
-          return respond({status:'authenticated',...await issueSession(result)});
+          return issueSession(result);
         }
 
         if (route === 'send-code') {
@@ -217,9 +227,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           const state = await hooks.getUserStatus(env, result.user_id);
           const rejection = hooks.accountStatusRejection(state);
           if (rejection) throw new PhoneAuthError(['ACCOUNT_NOT_ACTIVE', 'ACCOUNT_BANNED'].includes(rejection.error) ? rejection.error : 'IDENTITY_UNAVAILABLE', rejection.status);
-          const user = { id: result.user_id, email: result.email };
-          const token = await hooks.signJWT(user, secret);
-          return respond({ token, user, onboarding: result.onboarding, is_new_user: result.is_new_user });
+          return loginResponse(result,{onboarding:result.onboarding,is_new_user:result.is_new_user});
         }
         if (route === 'status') {
           fields(input, []);
