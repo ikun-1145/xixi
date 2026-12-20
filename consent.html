@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sunland AI · Privacy</title>
+<link rel="stylesheet" href="ai/frost-tokens.css">
+<link rel="stylesheet" href="p/css/transfer-consent.css">
+<script defer src="p/js/site-i18n-extra.js?v=20261220"></script>
+<script defer src="p/js/site-i18n.js?v=20261204-stable"></script>
+<script defer src="p/js/web-session.js?v=2"></script>
+<script defer src="p/js/transfer-consent.js"></script>
+<script defer src="p/js/consent-center.js"></script>
+</head>
+<body style="margin:0;background:var(--frost-canvas)">
+<main class="privacy-center" data-site-i18n-ignore>
+  <h1>Sunland AI</h1>
+  <p data-consent="impact"></p>
+  <div>
+    <label><input id="privacyGrant" type="checkbox" autocomplete="off">
+      <span data-consent="agree"></span><a data-consent="terms" target="_blank" rel="noopener"></a>
+      <span data-consent="and"></span><a data-consent="privacy" target="_blank" rel="noopener"></a> v1</label>
+    <p id="privacyState"></p>
+    <label><input id="transferGrant" type="checkbox" autocomplete="off">
+      <span data-consent="separate"></span><a data-consent="transfer" target="_blank" rel="noopener"></a> v1</label>
+    <p id="transferState"></p>
+  </div>
+  <div id="consentError" role="status"></div>
+  <button id="grantConsent" data-consent="grant"></button>
+  <button id="checkStatus" data-consent="check"></button>
+  <a href="/" data-consent="cancel"></a>
+</main>
+</body>
+</html>

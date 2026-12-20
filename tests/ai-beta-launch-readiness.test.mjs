@@ -28,11 +28,12 @@ const { JSDOM } = projectRequire("jsdom");
 
 test("first launch provides a usable login path and creates an empty chat", () => {
   assert.match(loginHtml, /登录霜蓝 AI/u);
-  assert.match(loginHtml, /输入邮箱获取验证码，无需注册/u);
+  assert.match(loginHtml, /registrationIntent/u);
   assert.match(loginHtml, /for="emailInput">邮箱/u);
   assert.match(loginHtml, /for="codeInput">验证码/u);
-  assert.match(loginHtml, /《用户协议》/u);
-  assert.match(loginHtml, /《隐私政策》/u);
+  assert.match(loginHtml, /data-consent="terms"/u);
+  assert.match(loginHtml, /data-consent="privacy"/u);
+  assert.match(loginHtml, /id="transferCheck"/u);
   assert.match(loginHtml, /loginBtn\.disabled = true/u);
   assert.match(
     appSource,

@@ -77,12 +77,12 @@ async function setup(overrides={}) {
   const hooks={readJsonBodyWithLimit:async r=>({value:await r.json()}),json:(v,status)=>Response.json(v,{status}),
     applicationSigningSecret:()=> 'synthetic-signing-key',getUserStatus:async()=>({}),accountStatusRejection:()=>null,
     signJWT:async user=>'jwt:'+user.id,
-    callIdentityRpc:async(_env,name)=>{assert.equal(name,'sunland_otp');return {ok:true,payload:{code:'OK',request_id:crypto.randomUUID()}};},
+    callIdentityRpc:async(_env,name)=>{if (name === 'sunland_consent') return {ok:true,payload:{privacy:true,transfer:true}};assert.equal(name,'sunland_otp');return {ok:true,payload:{code:'OK',request_id:crypto.randomUUID()}};},
     createEmailOtp:input=>input,sendPhoneReauthEmail:async input=>{mails.push(input.email);return {success:true,retry_after:60};}};
   const worker=createPhoneAuthWorker({fetch:async()=>new Response(null,{status:404})},hooks,{loginOnly:true,identityFactory:()=>identity});
-  const call=async(route,body)=>{
+  const call=async(route,body,consent='web:1:1:register')=>{
     const response=await worker.fetch(new Request('https://api.sunland.dev/v1/phone/'+route,{method:'POST',
-      headers:{'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:JSON.stringify(body)}),env,{});
+      headers:{'X-Sunland-Consent':consent,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:JSON.stringify(body)}),env,{});
     return {status:response.status,data:await response.json()};
   };
   const sendSms=async (phone,turnstile_token='synthetic')=>{
@@ -258,4 +258,19 @@ test('phone-only accounts keep signing in after every registration switch is tur
   const login=await s.call('unified/verify',{phone:'+86'+NEW_PHONE,challenge_id:again.challenge_id,code:again.code,operation_id:crypto.randomUUID(),proof:proof()});
   assert.equal(login.data.status,'authenticated');assert.equal(login.data.user.id,created.data.user.id);assert.equal(login.data.user.email,null);
   assert.ok(!JSON.stringify(login.data).includes(NEW_PHONE));
+});
+
+test('the declaration cannot be changed while redeeming a phone challenge',async()=>{
+  const s=await setup();
+  const {challenge_id,code}=await s.sendSms(NEW_PHONE);
+  const input={phone:NEW_PHONE,challenge_id,operation_id:crypto.randomUUID(),proof:proof()};
+  for(const claim of ['web:0:0:login','flutter:1:1:register','web:1:1:login']) {
+    const result=await s.call('unified/verify',{...input,code},claim);
+    assert.equal(result.status,428);
+    assert.equal(result.data.code,'CONSENT_REQUIRED');
+  }
+  assert.equal(s.log.length,0);
+  assert.equal((await s.call('unified/verify',{...input,code})).data.status,'registration_required');
+  assert.equal((await s.call('unified/register-phone',input,'flutter:1:1:register')).status,403);
+  assert.equal(s.accounts.has(NEW_PHONE),false);
 });

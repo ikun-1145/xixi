@@ -4,6 +4,7 @@
   const cool = new Map();
   const sendPurposes = ['login','bind','change','reauth','delete-reauth'];
   const messages = {
+    CONSENT_REQUIRED:'请分别确认两项授权后再继续', REGISTRATION_REQUIRED:'请先选择注册新账号',
     REGISTRATION_DISABLED:'暂未开放手机号新用户注册', CANARY_LIMITED:'本次短信验收额度已用完', CANARY_DENIED:'当前号码不在短信验收范围', RELEASE_CONFIG:'手机号发布配置暂不可用',
     INVALID_REQUEST:'请检查手机号和6位验证码', BUSY:'正在处理…', SESSION_CHANGED:'登录状态已变化，请重新进行安全验证',
     UNAUTHORIZED:'登录已失效，请重新登录', ACCOUNT_NOT_ACTIVE:'账号正在注销或已注销，无法登录', ACCOUNT_BANNED:'当前账号无法登录',
@@ -143,7 +144,7 @@
         const result=await Promise.race([(async()=>{
           const options = issueSession ? await global.SunlandWebSession?.loginOptions(fetchImpl) : null;
           assert(snapshot);
-          const res=await fetchImpl(API+path,{method:'POST',credentials:options?.credentials ?? 'omit',redirect:'error',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+snapshot.token}:{}),...options?.headers},body:JSON.stringify(input),signal:controller.signal});
+          const res=await fetchImpl(API+path,{method:'POST',credentials:options?.credentials ?? 'omit',redirect:'error',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+snapshot.token}:global.loginConsentHeaders?.()),...options?.headers},body:JSON.stringify(input),signal:controller.signal});
           const data=await res.json();
           if (issueSession && !current(snapshot)) await global.SunlandWebSession?.revokeIssued(data);
           assert(snapshot);
@@ -176,7 +177,7 @@
         } catch(error) {
           if(error?.code==='SESSION_CHANGED')throw error;
           // These ingress/admission failures are established before any paid reservation.
-          if(['IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','CANARY_LIMITED','RELEASE_CONFIG',
+          if(['CONSENT_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','CANARY_LIMITED','RELEASE_CONFIG',
               'RATE_LIMITED','BUDGET_EXCEEDED','REAUTH_REQUIRED','REAUTH_INVALID'].includes(error?.code)) {
             clearPending(challenge_id);throw error;
           }

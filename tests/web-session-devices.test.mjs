@@ -93,11 +93,15 @@ for (const mode of ['email', 'phone']) {
     };
     doc.querySelector('[name="sunland-unified-auth-enabled"]').content = 'false';
     w.eval(source('p/js/web-devices.js'));
+    w.eval(source('p/js/transfer-consent.js'));
+    w.sunlandMaintenance=true;
     w.eval(source('p/js/phone-auth.js'));
     const phone = w.SunlandPhoneAuth;
     w.SunlandPhoneAuth = { ...phone, createClient: () => phone.createClient({ captcha: async () => 'test-captcha' }) };
     for (const script of doc.querySelectorAll('script:not([src])')) w.eval(script.textContent);
     const element = id => doc.getElementById(id);
+    element('agreeCheck').click();
+    element('transferCheck').click();
     const button = name => [...doc.querySelectorAll('.web-devices-dialog button')].find(button => button.textContent === name);
     if (mode === 'phone') {
       element('phoneLoginTab').click();

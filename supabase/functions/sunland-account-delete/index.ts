@@ -122,13 +122,14 @@ async function verifyAppIdentity(appToken: string): Promise<string | null> {
 }
 
 async function verifyOtp(
+  platform: "web" | "flutter",
   email: string,
   code: string,
 ): Promise<{ ok: boolean; status: number; userId: string | null; error?: string }> {
   try {
     const res = await fetch(`${API_BASE}/verify-code`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Sunland-Consent": platform + ":0:0:login" },
       body: JSON.stringify({ email, code }),
     });
     const data = await res.json().catch(() => null);
@@ -280,7 +281,7 @@ async function handleAuthorize(req: Request): Promise<Response> {
     return json({ error: "当前身份校验失败，请重新登录", code: "identity_unavailable" }, 401);
   }
 
-  const verify = await verifyOtp(email, code);
+  const verify = await verifyOtp(payload.platform === "flutter" ? "flutter" : "web", email, code);
   if (!verify.ok) {
     const status = verify.status === 429 ? 429 : verify.status >= 500 ? 502 : 401;
     return json({ error: verify.error || "验证码错误或已过期", code: "otp_invalid" }, status);
