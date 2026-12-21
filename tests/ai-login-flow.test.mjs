@@ -6,6 +6,8 @@ import vm from 'node:vm';
 const aiHtml = fs.readFileSync(new URL('../ai.html', import.meta.url), 'utf8');
 const aiSettingsHtml = fs.readFileSync(new URL('../ai_settings.html', import.meta.url), 'utf8');
 const loginHtml = fs.readFileSync(new URL('../login.html', import.meta.url), 'utf8');
+const pricingHtml = fs.readFileSync(new URL('../pricing.html', import.meta.url), 'utf8');
+const webSessionJs = fs.readFileSync(new URL('../p/js/web-session.js', import.meta.url), 'utf8');
 const aiAppJs = fs.readFileSync(new URL('../ai/app.js', import.meta.url), 'utf8');
 const verifiedIdentityJs = fs.readFileSync(new URL('../ai/verified-identity.js', import.meta.url), 'utf8');
 
@@ -165,6 +167,45 @@ test('login.html checks the own-profile ban status before persisting a new sessi
 test('login.html safely returns a completed login to verify.html', () => {
   assert.equal(getLoginTarget('?return=verify.html'), 'verify.html');
   assert.equal(getLoginTarget('?return=https://evil.example/verify.html'), 'ai.html');
+});
+
+test('pricing requires a local AI session and supplies a safe return target', () => {
+  const guard = [...pricingHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map(match => match[1])
+    .find(source => source.includes('function requireLogin()'));
+  assert.ok(pricingHtml.indexOf(guard) < pricingHtml.indexOf('id="purchaseProBtn"'));
+
+  const now = Math.floor(Date.now() / 1000);
+  for (const [token, allowed] of [
+    [null, false],
+    ['bad.jwt.token', false],
+    [createJwt({ exp: now - 60 }), false],
+    [createJwt({ exp: now + 3600 }), true],
+    [createJwt({ exp: now - 60, sid: 'c8d3304c-b12d-4595-876e-eb07d53c6bb0' }), true],
+  ]) {
+    const redirects = [];
+    const handlers = {};
+    const localStorage = createMockStorage({ user: '{"id":"stale-cache"}' });
+    if (token) localStorage.setItem('token', token);
+    const style = {};
+    const context = vm.createContext({ localStorage, atob, document: { documentElement: { style } },
+      location: { replace: target => redirects.push(target) },
+      addEventListener: (name, handler) => { handlers[name] = handler; } });
+    context.window = context;
+    vm.runInContext(webSessionJs, context);
+    vm.runInContext(guard, context);
+
+    assert.equal(style.display === 'none', !allowed);
+    assert.equal(redirects.length, allowed ? 0 : 1);
+    if (allowed) {
+      localStorage.removeItem('token');
+      handlers.pageshow({ persisted: true });
+      assert.equal(style.display, 'none');
+    }
+    const login = new URL(redirects[0], 'https://sunland.dev/pricing');
+    assert.equal(login.pathname, '/login');
+    assert.equal(getLoginTarget(login.search), 'pricing.html');
+  }
 });
 
 test('ai app resolves one verified identity before restoring user data', () => {

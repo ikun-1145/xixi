@@ -3,13 +3,32 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="p/js/web-session.js?v=3"></script>
+  <script>
+    (function () {
+      function requireLogin() {
+        try {
+          if (window.SunlandWebSession?.hasLocalSession(localStorage.getItem("token"))) return;
+        } catch (_) {}
+        document.documentElement.style.display = "none";
+        location.replace("/login?return=pricing.html");
+      }
+
+      requireLogin();
+      window.addEventListener("pageshow", event => {
+        if (event.persisted) requireLogin();
+      });
+      window.addEventListener("storage", event => {
+        if (event.key === "token" || event.key === null) requireLogin();
+      });
+    })();
+  </script>
   <script src="/p/vendor/supabase-2.110.7.js"></script>
   <script src="/ai/database-token-client.js"></script>
   <script src="ai/pro-payment.js?v=20261007-dual-payment-live"></script>
   <script defer src="p/js/site-i18n-extra.js?v=20261204-stable"></script>
   <script defer src="p/js/site-i18n.js?v=20261204-stable"></script>
   <title>霜蓝 AI 定价</title>
-<script src="p/js/web-session.js?v=1"></script>
   <meta name="description" content="霜蓝 AI 定价说明：免费版与霜蓝 AI Pro 的权益与价格。Pro 为一次性买断 ¥15，永久有效，非订阅、不自动续费。">
   <!-- 网站 favicon -->
   <link rel="icon" type="image/png" href="/favicon.png">
