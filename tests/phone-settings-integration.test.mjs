@@ -24,7 +24,7 @@ test('settings bind, change and unbind through the actual client and Worker rout
     readJsonBodyWithLimit: async req => ({ value: await req.json() }), json: (data, status) => Response.json(data, { status }),
     getUserFromRequest: async req => req.headers.get('Authorization') === 'Bearer synthetic-session' ? { id: 'user-1' } : null,
     getUserStatus: async () => ({}), accountStatusRejection: () => null,
-    applicationSigningSecret: () => 'synthetic-secret', callIdentityRpc: async () => { throw Error('unexpected RPC'); },
+    applicationSigningSecret: () => 'synthetic-secret', callIdentityRpc: async (_,name) => { if (name === 'sunland_consent') return {ok:true,payload:{privacy:true,transfer:true}}; throw Error('unexpected RPC'); },
     createEmailOtp: () => ({ consume: async value => ({ code: JSON.parse(value)[0] === '123456' ? 'OK' : 'INVALID' }) }),
     sendPhoneReauthEmail: async ({ bindCode }) => { emails.push(JSON.parse(bindCode('123456'))); return { success: true, retry_after: 60 }; },
   };

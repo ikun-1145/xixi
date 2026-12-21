@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script defer src="p/js/site-i18n-extra.js?v=20261204-stable"></script>
+  <script defer src="p/js/site-i18n.js?v=20261204-stable"></script>
+  <title>霜蓝 AI 个人信息出境说明</title>
+  <!-- 网站 favicon -->
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="shortcut icon" href="/favicon.png">
+  <meta name="theme-color" content="#f7f9fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#13151e" media="(prefers-color-scheme: dark)">
+  <link rel="stylesheet" href="p/css/tokens.css">
+<link rel="stylesheet" href="p/css/base.css">
+<style>
+    /* 法务文档页（依赖 tokens.css / base.css） */
+    body {
+      padding: var(--space-8) var(--space-6) var(--space-16);
+    }
+    .container {
+      max-width: 720px;
+      margin: auto;
+    }
+    h1 {
+      font-size: var(--title-md);
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-bottom: var(--space-2);
+    }
+    h2 {
+      margin-top: var(--space-8);
+      margin-bottom: var(--space-3);
+      font-size: var(--text-lg);
+      font-weight: 600;
+    }
+    p {
+      margin: 0 0 var(--space-2);
+      color: var(--text-2);
+    }
+    b { color: var(--text); }
+    a { color: var(--brand-strong); }
+    .tip {
+      background: var(--brand-soft);
+      padding: var(--space-3) var(--space-4);
+      border-radius: var(--r-md);
+      margin: var(--space-4) 0;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+</style>
+</head>
+<body>
+  <script>
+    /* 首帧前应用夜间主题，避免闪色 */
+    (function () {
+      let theme;
+      try { theme = localStorage.getItem('theme'); } catch {}
+      document.body.classList.toggle('night', theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+    })();
+  </script>
+<main class="container" style="overflow-wrap:anywhere;line-height:1.75">
+<nav data-site-i18n-ignore><a href="?lang=zh">简体中文</a>　<a href="?lang=en">English</a>　<a href="?lang=ja">日本語</a></nav>
+<article lang="zh"><h1 data-site-i18n-ignore>霜蓝 AI 个人信息出境说明</h1>
+<p data-site-i18n-ignore>独立版本 1 · 2026-12-20 未生效草案 · 霜蓝 AI（Sunland AI） · 个人信息处理者法定全称 待正式确认 · 拟生效日期 正式发布时确定 · support@sunland.dev</p>
+<h2 data-site-i18n-ignore>为什么需要跨境处理</h2>
+<p data-site-i18n-ignore>从中国大陆使用时，网站分发、身份核验、云端会话和跨设备同步依赖境外基础设施。浏览器或应用通过 HTTPS 连接网关，也会直接连接部分供应商。首次打开网页就可能传输 IP、浏览器信息和所请求的网址。选择同意前的访问也可能经过境外节点。</p>
+<h2 data-site-i18n-ignore>谁接收什么</h2>
+<p data-site-i18n-ignore>Cloudflare, Inc.（privacyquestions@cloudflare.com）通过 Pages 和 Workers 分发页面、转发或处理请求，可能接触 IP、设备和会话标识、邮箱、手机号、验证码、对话和上传内容。启用 Turnstile 的入口还会处理浏览器和验证信号。KV 和 Durable Objects 保存限流、用量、验证挑战等状态，安全和运行日志可能含请求标识、网络及错误信息。边缘节点动态选择，持久化数据和日志的具体国家未核定。</p>
+<p data-site-i18n-ignore>Supabase, Inc.（privacy@supabase.com）提供新加坡主区域的数据库，保存账号 ID、邮箱、手机号密文和检索摘要、会话、授权、会员状态、聊天和可选记忆。客户端也可直连其数据接口、Realtime 通知及 Storage 头像和聊天图片，注销可调用 Edge Functions。这些连接还涉及 IP 和身份凭据。函数可就近执行，据 Supabase 的数据驻留说明，Auth、Storage 对象和数据库备份托管于项目区域，平台日志在欧盟数据中心接收和存储，内容可能由全球 CDN 缓存或分发。Realtime 具体处理点、函数执行地点及实际缓存分布未确认。</p>
+<p data-site-i18n-ignore>Backblaze, Inc.（privacyrequest@backblaze.com）的 B2 存储端点配置为加拿大安大略省多伦多 CA East（ca-east-006），接收经网关提交的 OC 作品文件及含账号标识的对象路径。普通聊天图片另走 Supabase。图片内容或元数据可能识别本人或他人，请先移除不必要的信息。</p>
+<p data-site-i18n-ignore>Plus Five Five, Inc.（Resend，privacy@resend.com）接收收件邮箱、邮件正文及验证码以投递验证邮件。实际投递、日志和存储地点未确认。</p>
+<h2 data-site-i18n-ignore>其他按功能使用的服务</h2>
+<p data-site-i18n-ignore>极验（service@geetest.com）处理设备、网络和验证信号。阿里云号码认证（help.aliyun.com）处理手机号、短信验证参数和结果。DeepSeek（service@deepseek.com）处理问题、必要上下文、所选图片、可选记忆和搜索词。开启网页定位时，BigDataCloud Pty Ltd（support@bigdatacloud.com）可直接接收 IP 和坐标以解析地名。地理查询可能将地名或坐标发送给 OpenMeteo GmbH（info@open-meteo.com）。这些接口的实际处理地及签约关系尚待核验，不能仅据品牌判断是否出境。</p>
+<h2 data-site-i18n-ignore>期限和保护</h2>
+<p data-site-i18n-ignore>邮箱和短信验证码有效期为 5 分钟，手机号验证后的注册凭证为 10 分钟。有效期不等于日志删除时间。账号资料和同步内容通常保留至删除相应内容或注销，作品删除可能需后台清理历史版本。授权证据、安全记录和备份可能另行留存，具体周期与清除时间尚待核实。使用 HTTPS、会话校验、数据库行级访问策略及手机号加密等措施，不能消除泄露或境外救济不便的风险。</p>
+<h2 data-site-i18n-ignore>你的选择与权利</h2>
+<p data-site-i18n-ignore>在设置的隐私区域查看版本、撤回或重新同意。拒绝或撤回会限制依赖境外服务的登录、聊天、同步和上传。撤回不追溯此前合法处理，不自动注销、取消 Pro 或清空历史。已发出的请求、必要安全处理和依法留存可能继续。其他设备的页面状态更新可能延迟。撤回不会清除已下载的内容，公开头像和已签发的短期链接可能仍可访问。可通过账号设置管理资料、删除对话或申请注销。也可向上述接收方或支持邮箱说明相关功能、时间范围及查询、复制、更正、删除或撤回要求。请勿发送密码或验证码。我们会核实身份并协助转交和处理。</p>
+<h2 data-site-i18n-ignore>敏感信息与未成年人</h2>
+<p data-site-i18n-ignore>请勿上传证件、医疗、金融、精确行踪或他人隐私。精确位置可能暴露行踪，仅在需要且另行授权时使用。服务面向成年人。不满十四周岁者的信息属于敏感个人信息，监护人发现误提交请联系删除。本次授权不涵盖其他需单独同意的处理。实质变更须重新征求相应同意，运营者仍须履行影响评估等法定义务。</p>
+<a data-site-i18n-ignore href="privacy.html?lang=zh">隐私政策</a></article><template id="en"><article lang="en"><h1 data-site-i18n-ignore>Sunland AI Notice of Cross-Border Personal Information Transfers</h1>
+<p data-site-i18n-ignore>Independent version 1 · Draft dated 2026-12-20, not in effect · 霜蓝 AI（Sunland AI） · Legal name of the personal information processor Pending formal confirmation · Proposed effective date To be set on official release · support@sunland.dev</p>
+<h2 data-site-i18n-ignore>Why transfers are needed</h2>
+<p data-site-i18n-ignore>When you use the service from mainland China, site delivery, identity checks, cloud sessions and device sync rely on infrastructure outside mainland China. The browser or app connects by HTTPS to our gateway and directly to certain providers. Even the first page request, before you agree, may send your IP address, browser details and requested URL through overseas nodes.</p>
+<h2 data-site-i18n-ignore>Recipients and data</h2>
+<p data-site-i18n-ignore>Cloudflare, Inc. (privacyquestions@cloudflare.com) delivers pages and routes or processes requests through Pages and Workers. It may receive IP addresses, device and session IDs, email, phone numbers, codes, chats and uploads. Where enabled, Turnstile processes browser and verification signals. KV and Durable Objects store rate limits, usage and verification challenges. Security and operational logs may include request IDs, network and error data. Edge locations vary. Countries of persistent storage and logging are unconfirmed.</p>
+<p data-site-i18n-ignore>Supabase, Inc. (privacy@supabase.com) provides a database in the Singapore primary region for account IDs, emails, encrypted phone numbers and lookup digests, sessions, consent, membership, chats and optional memory. Clients can connect directly to data APIs, Realtime notifications and Storage for avatars and chat images. Account deletion can invoke Edge Functions. Connections also convey IP addresses and credentials. Functions can run near callers. Supabase states that Auth, Storage objects and database backups are hosted in the project region, platform logs are ingested and stored in EU data centers, and content may be cached or served by a global CDN. Specific Realtime, function execution and cache locations are unconfirmed.</p>
+<p data-site-i18n-ignore>Backblaze, Inc. (privacyrequest@backblaze.com) uses a B2 endpoint configured for CA East (ca-east-006), Toronto, Ontario, Canada, to receive OC artwork via the gateway and object paths containing account IDs. Ordinary chat images use Supabase. Images and metadata may identify you or others. Remove unnecessary information first.</p>
+<p data-site-i18n-ignore>Plus Five Five, Inc. (Resend, privacy@resend.com) receives email addresses, message bodies and codes for verification delivery. Delivery, log and storage locations are unconfirmed.</p>
+<h2 data-site-i18n-ignore>Other feature-specific services</h2>
+<p data-site-i18n-ignore>GeeTest (service@geetest.com) processes device, network and verification signals. Alibaba Cloud number verification (help.aliyun.com) processes phone numbers, SMS verification parameters and results. DeepSeek (service@deepseek.com) processes questions, needed context, selected images, optional memory and search terms. With web location enabled, BigDataCloud Pty Ltd (support@bigdatacloud.com) may directly receive IP addresses and coordinates to resolve places. Geographic queries may send place names or coordinates to OpenMeteo GmbH (info@open-meteo.com). Processing locations and contractual relationships require verification. Brands alone do not establish a transfer.</p>
+<h2 data-site-i18n-ignore>Retention and safeguards</h2>
+<p data-site-i18n-ignore>Email and SMS codes expire after 5 minutes and verified phone registration proofs after 10 minutes. Expiry does not erase logs. Account and synced content generally remain until the content or account is deleted. Artwork versions may require background cleanup. Consent evidence, security records and backups may remain separately. Retention and erasure schedules require confirmation. HTTPS, session checks, database row policies and phone encryption reduce risks including disclosure, but overseas remedies may be harder to obtain.</p>
+<h2 data-site-i18n-ignore>Choices and rights</h2>
+<p data-site-i18n-ignore>Review versions, withdraw or grant consent again in privacy settings. Declining or withdrawing restricts dependent sign-in, chat, sync and uploads. Withdrawal does not affect previous lawful processing, delete your account or history, or cancel Pro. In-flight requests, essential security processing and legal retention may continue. Other devices may update later. Withdrawal does not erase downloads. Public avatars and previously issued short-lived links may remain accessible. Manage your profile, delete chats or request account deletion in settings. To access, copy, correct, delete or withdraw, contact a recipient above or support with the feature and date range. Never send passwords or codes. We will verify identity and assist with forwarding and handling requests.</p>
+<h2 data-site-i18n-ignore>Sensitive data and minors</h2>
+<p data-site-i18n-ignore>Avoid submitting IDs, medical or financial records, precise movements or others’ private data. Precise location can reveal movements and is used only when needed with separate permission. This service is for adults. Data of children under 14 is sensitive. Guardians should contact us to remove accidental submissions. This consent excludes other processing requiring separate consent. Material changes require renewed consent for affected matters. The operator remains responsible for impact assessments and other legal duties.</p>
+<a data-site-i18n-ignore href="privacy.html?lang=en">Privacy Policy</a></article></template><template id="ja"><article lang="ja"><h1 data-site-i18n-ignore>霜藍 AI 個人情報の越境移転に関する説明</h1>
+<p data-site-i18n-ignore>独立版 1 · 2026-12-20 未発効の草案 · 霜蓝 AI（Sunland AI） · 個人情報処理者の正式名称 正式確認待ち · 発効予定日 正式公開時に決定 · support@sunland.dev</p>
+<h2 data-site-i18n-ignore>移転が必要な理由</h2>
+<p data-site-i18n-ignore>中国本土から利用する際、サイト配信、本人確認、クラウドセッション、端末間同期は中国本土外のインフラに依存します。ブラウザやアプリは HTTPS でゲートウェイに接続し、一部の事業者にも直接接続します。同意前の最初の閲覧でも IP アドレス、ブラウザ情報、要求した URL が域外の拠点を経由する場合があります。</p>
+<h2 data-site-i18n-ignore>提供先と情報</h2>
+<p data-site-i18n-ignore>Cloudflare, Inc.（privacyquestions@cloudflare.com）は Pages と Workers で配信や要求の転送・処理を行い、IP、端末・セッション識別子、メール、電話番号、確認コード、会話、投稿ファイルを受け取ることがあります。Turnstile 使用時はブラウザや検証信号も処理します。KV と Durable Objects に利用制限、使用量、検証状態などを保存します。安全・運用ログに要求 ID、通信・エラー情報が含まれることがあります。エッジ拠点は動的に変わり、永続保存とログの国は未確認です。</p>
+<p data-site-i18n-ignore>Supabase, Inc.（privacy@supabase.com）の主リージョンはシンガポールです。データベースにアカウント ID、メール、暗号化された電話番号と検索用ダイジェスト、セッション、同意、会員状態、会話、任意のメモリを保存します。端末はデータ API、Realtime 通知、アバター・会話画像用 Storage に直接接続でき、退会時は Edge Functions を呼び出す場合があります。IP と認証情報も送信されます。関数は利用者の近くで実行される場合があります。Supabase の説明では Auth、Storage オブジェクトとデータベースのバックアップはプロジェクトのリージョンに置かれ、プラットフォームのログは EU のデータセンターで収集、保存されます。コンテンツは世界各地の CDN でキャッシュ、配信される場合があります。Realtime の処理地点、関数の実行地点、実際のキャッシュ先は未確認です。</p>
+<p data-site-i18n-ignore>Backblaze, Inc.（privacyrequest@backblaze.com）の B2 接続先はカナダ・オンタリオ州トロントの CA East（ca-east-006）に設定され、ゲートウェイ経由の OC 作品とアカウント識別子を含むパスを受け取ります。通常の会話画像は Supabase に送ります。画像やメタデータから本人や他人を識別できる場合があるため、不要な情報は取り除いてください。</p>
+<p data-site-i18n-ignore>Plus Five Five, Inc.（Resend、privacy@resend.com）は確認メール配信のため宛先、本文、コードを受け取ります。配信、ログ、保存の場所は未確認です。</p>
+<h2 data-site-i18n-ignore>機能別のサービス</h2>
+<p data-site-i18n-ignore>極験（service@geetest.com）は端末、通信、検証信号を、Alibaba Cloud 番号認証（help.aliyun.com）は電話番号、SMS 認証パラメータ、結果を処理します。DeepSeek（service@deepseek.com）は質問、必要な文脈、選択画像、任意のメモリ、検索語を処理します。ウェブ位置情報の使用時、BigDataCloud Pty Ltd（support@bigdatacloud.com）が地名解決のため直接 IP と座標を受け取る場合があります。地理検索では OpenMeteo GmbH（info@open-meteo.com）に地名や座標を送る場合があります。実際の処理地と契約関係は未確認で、ブランドだけで越境移転の有無は判断できません。</p>
+<h2 data-site-i18n-ignore>期間と保護</h2>
+<p data-site-i18n-ignore>メール・SMS コードは 5 分、電話確認後の登録証明は 10 分で失効します。失効してもログは消えません。アカウント情報や同期内容は通常、内容削除または退会まで保持されます。作品の旧版は後続の削除処理が必要な場合があります。同意証跡、安全記録、バックアップは別途残る場合があり、期間と消去時期は未確認です。HTTPS、セッション検証、行単位のアクセス制御、電話番号の暗号化を利用しますが、漏えいや域外での救済が難しくなるリスクは残ります。</p>
+<h2 data-site-i18n-ignore>選択と権利</h2>
+<p data-site-i18n-ignore>プライバシー設定で版の確認、撤回、再同意ができます。拒否・撤回すると域外処理に依存するログイン、会話、同期、アップロードが制限されます。従前の適法な処理に影響せず、退会、Pro 解約、履歴消去も自動で行いません。送信済みの要求、必要な安全処理、法定保存は続く場合があります。他の端末での表示更新には時間がかかることがあります。撤回してもダウンロード済みのデータは消えず、公開アバターや発行済みの短期リンクに引き続きアクセスできる場合があります。設定で情報管理、会話削除、退会申請ができます。開示、複製、訂正、削除、撤回は対象機能と期間を添えて各提供先または窓口へご連絡ください。パスワードや確認コードは送らないでください。本人確認後に取次ぎと対応を支援します。</p>
+<h2 data-site-i18n-ignore>機微情報と未成年者</h2>
+<p data-site-i18n-ignore>証明書、医療・金融情報、正確な行動履歴、他人の私的情報の送信はお控えください。正確な位置は移動を明らかにし得るため、必要時に別途許可を得て使います。成人向けサービスです。14 歳未満の情報は機微情報です。誤送信時は保護者から削除をご依頼ください。本同意は別の個別同意が必要な処理を含みません。重要な変更時は該当事項について改めて同意を求め、運営者は影響評価等の法的義務を負います。</p>
+<a data-site-i18n-ignore href="privacy.html?lang=ja">プライバシーポリシー</a></article></template></main>
+<script>
+  // Keep legal text outside automatic translation. Explicit language wins.
+  let lang = new URLSearchParams(location.search).get('lang');
+  try { lang ||= localStorage.getItem('lang'); } catch {}
+  lang = (lang || navigator.language).split('-')[0];
+  if (!['zh','en','ja'].includes(lang)) lang = 'en';
+  if (lang !== 'zh') document.querySelector('article').replaceWith(document.getElementById(lang).content.cloneNode(true));
+  document.querySelector('article').setAttribute('data-site-i18n-ignore', '');
+  document.addEventListener('DOMContentLoaded', () => {
+    document.title = document.querySelector('h1').textContent;
+    document.documentElement.lang = lang;
+  });
+</script>
+</body>
+</html>

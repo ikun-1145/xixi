@@ -35,6 +35,7 @@ function edge(otpUserId, otpStatus = 200) {
         return Response.json({ user_id: userId, identity_status: 'active', is_banned: false });
       }
       assert.equal(path, '/verify-code');
+      assert.equal(init.headers['X-Sunland-Consent'], 'web:0:0:login');
       assert.deepEqual(JSON.parse(init.body), { email, code: '123456' });
       return otpStatus === 200 ? Response.json({ user: { id: otpUserId, email } })
         : Response.json({ error: 'invalid' }, { status: otpStatus });

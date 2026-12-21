@@ -48,7 +48,12 @@ test('lost HTTP response retains client handle for one-time verification through
   env.PHONE_AUTH_COORDINATOR={getByName:()=>({fetch:r=>coordinator.fetch(r)})};
   const hooks={readJsonBodyWithLimit:async r=>({value:await r.json()}),json:(v,status)=>Response.json(v,{status}),
     applicationSigningSecret:()=> 'synthetic-signing-key',getUserStatus:async()=>({}),accountStatusRejection:()=>null,
-    signJWT:async()=> 'synthetic-jwt',callIdentityRpc:async()=>{throw Error('must use mocked identity');}};
+    signJWT:async()=> 'synthetic-jwt',callIdentityRpc:async(_env,name,args)=>{
+      assert.equal(name,'sunland_consent');
+      assert.equal(args.p_user_id,'synthetic-user');
+      assert.equal(args.p_action,'grant');
+      return {ok:true,payload:{privacy:true,transfer:true}};
+    }};
   const worker=createPhoneAuthWorker({fetch:async()=>new Response(null,{status:404})},hooks,{
     loginOnly:true,identityFactory:()=>({login:async()=>({user_id:'synthetic-user',email:null,onboarding:{version:0,step:1},is_new_user:true})})});
   let sends=0;
@@ -61,6 +66,7 @@ test('lost HTTP response retains client handle for one-time verification through
   const dom=new JSDOM('<meta name="sunland-turnstile-sitekey" content="synthetic">',{url:'https://sunland.dev',runScripts:'outside-only'});
   t.after(()=>dom.window.close());dom.window.AbortController=AbortController;dom.window.crypto.randomUUID=crypto.randomUUID.bind(crypto);
   dom.window.eval(readFileSync(new URL('../p/js/phone-auth.js',import.meta.url),'utf8'));
+  dom.window.loginConsentHeaders=()=>({'X-Sunland-Consent':'web:1:1:login'});
   const options={getToken:()=>null,captcha:async()=>JSON.stringify({
     lot_number:'synthetic-lot',captcha_output:'fixture-output',pass_token:'fixture-pass',gen_time:String(Math.floor(now/1000)),
   }),fetchImpl};

@@ -302,6 +302,9 @@ export class PhoneAuthCoordinator {
           this.now() - challengeTime > TTL || challengeTime - this.now() > 30000) fail('CAPTCHA_FAILED', 403);
     }
 
+    // Resolve a returning user's declaration only after rate limits and CAPTCHA.
+    if (context.consentLookup && !await this.hasPriorConsent?.(context.consentLookup))
+      fail('CONSENT_REQUIRED',428);
     const now = this.now();
     validate(input, context, 'send', now, captchaField);
     const id = input.challenge_id ?? crypto.randomUUID();
@@ -312,7 +315,7 @@ export class PhoneAuthCoordinator {
     const otpMac = relay ? await digest(this.env.PHONE_AUTH_HMAC_KEY, 'sms-relay-otp:v1', otpValue(id, phoneHash, input.purpose, code)) : undefined;
     // New PNVS requests use the account's default scheme. Existing records
     // without a scheme marker still use the original purpose-specific value.
-    const challenge = { schema: 1, provider, ...(relay ? { otpMac } : { scheme: null }), phoneHash, principalHash, purpose: input.purpose, status: 'sending',
+    const challenge = { schema: 1, provider, ...(context.consent ? {consent:context.consent} : {}), ...(relay ? { otpMac } : { scheme: null }), phoneHash, principalHash, purpose: input.purpose, status: 'sending',
       attempts: 0, expiresAt: now + TTL, deleteAfter: now + LOCK * 2 };
     const reservedAt = await this.transaction(async tx => {
       const now = this.now();
@@ -449,6 +452,7 @@ export class PhoneAuthCoordinator {
       await this.account(tx, now);
       const c = await tx.get(key);
       if (!c || c.schema !== 1 || c.phoneHash !== phoneHash || c.principalHash !== principalHash || c.purpose !== input.purpose) fail('CHALLENGE_INVALID');
+      if (c.consent !== context.consent) fail('CONSENT_REQUIRED',428);
       if (unified && c.status === 'consumed') {
         const existing = await tx.get(proofKey);
         if (existing && existing.phoneHash === phoneHash && existing.challengeId === input.challenge_id &&
@@ -493,7 +497,7 @@ export class PhoneAuthCoordinator {
         providerError.code === 'CODE_INVALID' && c.attempts < 5 ? 'sent' : 'failed';
       if (!expired && !providerError && unified) {
         if (await tx.get(proofKey) !== undefined) fail('OPERATION_CONFLICT', 409);
-        await tx.put(proofKey, {schema:1, phoneHash, challengeId:input.challenge_id,
+        await tx.put(proofKey, {schema:1, phoneHash, platform:context.consent?.split(':')[0], challengeId:input.challenge_id,
           operationId:unified.operationId, expiresAt:now + PROOF_TTL, deleteAfter:now + PROOF_TTL + LOCK});
       }
       await tx.put(key, c);
@@ -523,6 +527,7 @@ export class PhoneAuthCoordinator {
       if (!item || item.schema !== 1 || item.phoneHash !== phoneHash || item.challengeId !== input.challengeId ||
           item.operationId !== input.operationId || !nonnegative(item.expiresAt) || item.expiresAt <= now)
         fail('CHALLENGE_INVALID', 403);
+      if (item.platform !== context.consent?.split(':')[0]) fail('CONSENT_REQUIRED',428);
       // Only a proof whose phone was found unregistered may drive email/registration.
       if (input.action === 'mark-registration') {
         if (item.registration !== true) { item.registration = true; await tx.put(key, item); }

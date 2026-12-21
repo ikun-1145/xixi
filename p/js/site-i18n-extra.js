@@ -6,6 +6,8 @@
   "use strict";
 
   const generatedCatalog = {
+  "请分别确认两项授权后再继续":{"zh-Hant":"請分別確認兩項授權後再繼續","en":"Confirm both agreements separately to continue","ja":"両項目に個別に同意してください","ko":"두 항목에 각각 동의해 주세요","es":"Confirma ambos consentimientos por separado"},
+  "请先选择注册新账号":{"zh-Hant":"請先選擇註冊新帳號","en":"Choose Create an account first","ja":"新規登録を選択してください","ko":"먼저 계정 만들기를 선택하세요","es":"Selecciona Crear una cuenta primero"},
   "未读": {"zh-Hant":"未讀","en":"Unread","ja":"未読","ko":"읽지 않음","es":"Sin leer"},
   "已读": {"zh-Hant":"已讀","en":"Read","ja":"既読","ko":"읽음","es":"Leído"},
   "全部标为已读": {"zh-Hant":"全部標為已讀","en":"Mark all as read","ja":"すべて既読にする","ko":"모두 읽음으로 표시","es":"Marcar todo como leído"},

@@ -54,154 +54,68 @@
   <script>
     /* 首帧前应用夜间主题，避免闪色 */
     (function () {
-      var hour = new Date().getHours();
-      if (hour >= 18 || hour < 6) document.body.classList.add('night');
+      let theme;
+      try { theme = localStorage.getItem('theme'); } catch {}
+      document.body.classList.toggle('night', theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
     })();
   </script>
-  <div class="container">
-
-    <h1>霜蓝 AI 隐私政策</h1>
-<p>最后更新：2026-07-25</p>
-
-<div class="tip">
-  我们非常重视您的隐私与数据安全，请在使用前仔细阅读本政策。
-</div>
-
-<h2>一、我们如何收集信息</h2>
-
-<p>我们可能通过以下方式收集信息：</p>
-
-<p><b>1. 您主动提供的信息：</b></p>
-<p>包括您在使用服务时输入的内容（如对话文本）、邮箱等登录信息。</p>
-
-<p><b>2. 自动收集的信息：</b></p>
-<p>包括设备信息（设备型号、操作系统）、浏览器信息、IP地址、访问日志等。</p>
-
-<p><b>3. 第三方提供的信息：</b></p>
-<p>当您使用第三方服务（如人工智能模型接口）时，相关数据可能由第三方处理。</p>
-
----
-
-<h2>二、我们如何使用信息</h2>
-
-<p>我们收集的信息将用于：</p>
-
-<p>1. 提供、维护和优化服务体验</p>
-<p>2. 提升系统稳定性与安全性</p>
-<p>3. 防止滥用、欺诈或违法行为</p>
-<p>4. 改进功能和服务质量</p>
-
-<p><b>说明：</b>部分数据可能用于分析或优化服务表现。</p>
-
----
-
-<h2>三、本地诊断</h2>
-
-<p>霜蓝 AI 的本地诊断默认关闭。只有在您主动开启后，才会在当前设备保存匿名的理解结果与性能分桶等聚合数据。</p>
-
-<p>本地诊断不会自动上传，不包含聊天内容、姓名、用户教学知识或账号标识。您可以在设置页查看、导出或清除这些数据，也可以随时关闭诊断。</p>
-
-<p>关闭诊断不会自动删除此前保存的本地聚合数据；如需删除，请在设置页另行使用“清除本地诊断数据”。本地数据仍可能被同源脚本或能够访问该设备存储的人读取。</p>
-
----
-
-<h2>四、数据存储与安全</h2>
-
-<p>1. 您的数据可能存储在云端服务器。</p>
-<p>2. 我们会采取合理的安全措施保护数据，但无法保证绝对安全。</p>
-<p>3. 数据存储时间将根据业务需要和法律要求确定。</p>
-
----
-
-<h2>五、第三方服务与数据传输</h2>
-
-<p>本服务依赖第三方人工智能服务（如 DeepSeek API）。</p>
-
-<p>您理解并同意：</p>
-
-<p>1. 您的输入内容可能被发送至第三方用于生成结果</p>
-<p>2. 第三方可能依据其自身隐私政策处理数据</p>
-<p>3. 我们无法完全控制第三方的数据处理行为</p>
-
-<p><b>重要提示：</b>AI服务通常会记录交互数据用于优化模型或服务 </p>
-
----
-
-<h2>六、数据共享与披露</h2>
-
-<p>我们不会向第三方出售您的个人信息，但在以下情况下可能共享：</p>
-
-<p>1. 法律法规要求或监管机关要求</p>
-<p>2. 为保障服务安全与正常运行</p>
-<p>3. 为防止违法或违规行为</p>
-
----
-
-<h2>七、您的权利</h2>
-
-<p>您有权：</p>
-
-<p>1. 查询我们收集的个人信息</p>
-<p>2. 请求删除您的数据（在技术可行范围内）</p>
-<p>3. 停止使用服务以终止数据处理</p>
-
----
-
-<h2>八、未成年人保护</h2>
-
-<p>本服务不面向未满18周岁的未成年人提供，如您属于未成年人，请在监护人指导下使用。</p>
-
----
-
-<h2>全局记忆</h2>
-<p>全局记忆默认关闭。开启后，DeepSeek 可以从本轮聊天中提炼、维护一份与账号绑定的 Markdown 总结；它保存在 Supabase，在其他设备打开记忆设置或发送消息时读取。使用记忆时，总结会作为生成上下文发送给 DeepSeek。记忆不会发送给合作方会员接口。</p>
-<p>你可以查看、编辑、导入、导出、关闭或清除记忆。关闭后停止自动使用和更新，保留已有总结；清除后云端总结会被清空，删除账号也会移除记忆。清除记忆不删除聊天记录；信息仍可能在原对话中使用，如需完全移除，请同时删除对应聊天记录。</p>
-<p>临时对话不会读取或修改全局记忆，也不会跨设备同步；内容仍会发送给所选 AI 服务处理，适用正常服务的处理规则。</p>
-
-<h2>设备位置</h2>
-<p>霜蓝 AI 仅在你当前的问题需要当前位置时使用前台定位，例如查询当地天气、附近兽聚或获取当前位置。首次使用需授权；可在「数据与隐私」关闭 AI 位置访问，或在设备系统设置或浏览器网站设置撤回授权。拒绝后仍可手动输入城市，服务不会使用 IP 定位替代。我们不会持续追踪或建立位置历史。</p>
-<p>App 使用设备系统定位及其逆地理编码服务；系统服务可能为解析地点接收坐标。网页端使用浏览器定位；需要识别城市、区县时，会把本次坐标发给免费的 <a href="https://www.bigdatacloud.com/privacy-and-cookie-policy" rel="noopener noreferrer">BigDataCloud</a> 客户端逆地理编码服务，该服务也可能看到连接 IP。它仅用于把坐标转换为地名，不用于 IP 定位回退。网页目前不提供门牌级逆地理编码。</p>
-<p>本轮所需的地名等信息提交给霜蓝 AI 网关，并可能发送给 DeepSeek。坐标仅在直线距离计算需要时临时提交网关；明确查询详细地址时，App 可在本机临时显示系统识别的地址。定位工具的原始结果不写入聊天库、同步记录、分析或错误日志；回复中使用的城市、区县等会随普通聊天保存。FCC 与公开网页搜索只使用必要的城市、区县或公开目的地。</p>
-
-<h2>九、政策更新</h2>
-
-<p>我们可能会不定期更新本隐私政策，更新后继续使用即视为同意最新版本。</p>
-
----
-
-<h2>十、联系我们</h2>
-
-<p>如您对本政策有任何疑问，可通过以下方式联系我们：</p>
-<p>邮箱：support@sunland.dev</p>
-
-<div class="tip">
-  若您不同意本政策，请停止使用本服务。
-</div>
-
-  </div>
-
-<div id="loadingBar" aria-hidden="true"><span class="bar"></span></div>
+<main class="container" style="overflow-wrap:anywhere;line-height:1.75">
+<nav data-site-i18n-ignore><a href="?lang=zh">简体中文</a>　<a href="?lang=en">English</a>　<a href="?lang=ja">日本語</a></nav>
+<article lang="zh"><h1 data-site-i18n-ignore>霜蓝 AI 隐私政策</h1>
+<p data-site-i18n-ignore>版本 1 · 2026-12-20 未生效草案 · 霜蓝 AI（Sunland AI） · 个人信息处理者法定全称 待正式确认 · 拟生效日期 正式发布时确定 · support@sunland.dev</p>
+<h2>一、我们收集的信息</h2>
+<p data-site-i18n-ignore>注册和登录使用邮箱或手机号、验证码、账号 ID、设备和会话标识。网络连接及防滥用涉及 IP、浏览器、系统、请求时间、风控结果和错误日志。使用会员功能时处理权益、订单标识与用量。向合作方查询会员资格可能涉及邮箱和会员状态。</p>
+<h2 data-site-i18n-ignore>二、使用与选择</h2>
+<p data-site-i18n-ignore>为生成回复、管理历史和同步，处理你提交的问题、附件、回复和必要上下文。模型及搜索服务可接收生成所需内容和检索词。头像可通过公开链接访问。临时对话不跨设备同步，也不读写全局记忆，内容仍需发送至模型服务。</p>
+<p data-site-i18n-ignore>全局记忆默认关闭。开启后 DeepSeek 可整理对话摘要，保存在 Supabase 并用于后续生成，不发送给合作方会员接口。你可查看、修改、导入、导出、关闭或清除。关闭会保留摘要。清除记忆不会清除原对话，注销会移除记忆。</p>
+<p data-site-i18n-ignore>网页本地诊断默认关闭。主动开启后在设备保存聚合理解结果和性能分桶，不会自动上传，不包含聊天内容、姓名、用户教学知识或账号标识。可在设置查看、导出或清除。关闭诊断不会自动删除旧记录。同源脚本或有设备访问权限者可能读取。</p>
+<h2 data-site-i18n-ignore>三、位置及敏感信息</h2>
+<p data-site-i18n-ignore>仅在相关问题需要并获准时使用前台定位。App 通过系统解析位置，网页可能向 BigDataCloud 发送坐标和 IP。网关可接收距离计算所需坐标，地名可能送至模型和查询服务并随回复保存。可在数据与隐私或系统权限中关闭，改为手动输入城市。请勿提交非必要的敏感信息。服务面向成年人。监护人发现未成年人误提交，尤其是未满十四周岁者的信息，请联系删除。</p>
+<h2 data-site-i18n-ignore>四、保存与对外提供</h2>
+<p data-site-i18n-ignore>为提供服务、保障安全和履行法定义务，在必要范围内使用云端数据库、对象存储、验证码、模型和安全服务。部分数据在中国大陆境外处理。首次打开网页可能已向境外节点发送 IP 和请求信息。接收方、联系方式、数据范围、地点、保存期限和风险见独立的《个人信息出境说明》。我们采用 HTTPS、会话验证、访问控制和手机号加密。删除对话或注销后，备份及依法保留的安全记录可能延后清除。</p>
+<h2 data-site-i18n-ignore>五、个人权利</h2>
+<p data-site-i18n-ignore>可在设置管理账号、查看和撤回出境授权，或联系支持邮箱申请查阅、复制、更正、删除、限制处理或投诉。我们会核实身份。拒绝非必要功能不妨碍注册。拒绝必要出境处理会限制云端服务。撤回不自动删除账号、聊天或取消 Pro。实质变更将针对受影响事项重新征求同意。</p>
+<a data-site-i18n-ignore href="transfer.html?lang=zh">个人信息出境说明</a></article><template id="en"><article lang="en"><h1 data-site-i18n-ignore>Sunland AI Privacy Policy</h1>
+<p data-site-i18n-ignore>Version 1 · Draft dated 2026-12-20, not in effect · 霜蓝 AI（Sunland AI） · Legal name of the personal information processor Pending formal confirmation · Proposed effective date To be set on official release · support@sunland.dev</p>
+<h2 data-site-i18n-ignore>1. Information we collect</h2>
+<p data-site-i18n-ignore>Registration and sign-in use email or phone number, codes, account, device and session identifiers. Connections and abuse prevention involve IP, browser, system, request times, risk decisions and error logs. Membership uses entitlements, order IDs and usage. Partner membership queries may involve email and status.</p>
+<h2 data-site-i18n-ignore>2. Uses and choices</h2>
+<p data-site-i18n-ignore>We process prompts, attachments, replies and necessary context for generation, history and sync. Model and search services may receive necessary content and search terms. Avatars can be accessed via public links. Temporary chats do not sync across devices or use or update global memory. Content still goes to the model service.</p>
+<p data-site-i18n-ignore>Global memory is off by default. When enabled, DeepSeek may summarize chats for storage in Supabase and future generation. Summaries are excluded from partner membership APIs. You can view, edit, import, export, disable or clear memory. Disabling retains summaries. Clearing leaves original chats intact. Account deletion removes memory.</p>
+<p data-site-i18n-ignore>Web local diagnostics are off by default. Opting in stores aggregated interpretation results and performance buckets on the device without automatic upload, chat content, names, user-taught knowledge or account IDs. View, export or clear them in settings. Disabling retains earlier records. Same-origin scripts or people with device access may read them.</p>
+<h2 data-site-i18n-ignore>3. Location and sensitive information</h2>
+<p data-site-i18n-ignore>Foreground location is used only for relevant questions with permission. The app uses system geocoding. The web may send coordinates and IP to BigDataCloud. The gateway may receive coordinates for distances. Place names may go to model and query services and remain in replies. Disable in Data and Privacy or system permissions and enter a city manually. Avoid unnecessary sensitive data. This service is for adults. Guardians should contact us to delete accidental submissions by minors, especially children under 14.</p>
+<h2 data-site-i18n-ignore>4. Storage and sharing</h2>
+<p data-site-i18n-ignore>Cloud databases, object storage, verification, model and security services support service delivery, security and legal obligations as needed. Some data is processed outside mainland China. Even the first page load may send IP and request information to overseas nodes. See the separate Notice of Cross-Border Personal Information Transfers for recipients, contacts, data, locations, retention and risks. We use HTTPS, session checks, access controls and phone encryption. Backups and legally required security records may persist after chat or account deletion.</p>
+<h2 data-site-i18n-ignore>5. Your rights</h2>
+<p data-site-i18n-ignore>Manage your account and review or withdraw transfer consent in settings. Contact support for access, copies, correction, deletion, restriction or complaints. We verify identity. Declining optional features does not prevent registration. Declining necessary transfers limits cloud services. Withdrawal does not automatically remove accounts or chats or cancel Pro. Material changes require renewed consent for affected matters.</p>
+<a data-site-i18n-ignore href="transfer.html?lang=en">Notice of Cross-Border Personal Information Transfers</a></article></template><template id="ja"><article lang="ja"><h1 data-site-i18n-ignore>霜藍 AI プライバシーポリシー</h1>
+<p data-site-i18n-ignore>版 1 · 2026-12-20 未発効の草案 · 霜蓝 AI（Sunland AI） · 個人情報処理者の正式名称 正式確認待ち · 発効予定日 正式公開時に決定 · support@sunland.dev</p>
+<h2 data-site-i18n-ignore>1. 収集する情報</h2>
+<p data-site-i18n-ignore>登録とログインにメールまたは電話番号、確認コード、アカウント・端末・セッション識別子を使います。接続と不正防止には IP、ブラウザ、システム、要求日時、リスク判定、エラーログを使用します。会員機能では権利、注文 ID、利用量を扱います。提携先の会員照会にはメールと会員状態を使う場合があります。</p>
+<h2 data-site-i18n-ignore>2. 利用と選択</h2>
+<p data-site-i18n-ignore>回答生成、履歴管理、同期のため、質問、添付、回答、必要な文脈を処理します。モデルや検索サービスに必要な内容と検索語を送ることがあります。アバターは公開リンクから閲覧できます。一時チャットは端末間で同期せずグローバルメモリも読み書きしませんが、内容はモデルに送られます。</p>
+<p data-site-i18n-ignore>グローバルメモリの初期設定はオフです。有効にすると DeepSeek が会話を要約し、Supabase に保存して以後の生成に使う場合があります。提携先の会員 API には送りません。閲覧、編集、取込、書出、無効化、消去ができます。無効化しても要約は残ります。消去しても元の会話は残り、退会するとメモリは削除されます。</p>
+<p data-site-i18n-ignore>ウェブのローカル診断は初期設定でオフです。有効時は解釈結果の集計と性能区分を端末に保存します。自動送信はなく、会話、氏名、教えた知識、アカウント ID は含みません。設定で確認、書出、消去ができます。無効化しても過去の記録は残ります。同一オリジンのスクリプトや端末利用者が読める場合があります。</p>
+<h2 data-site-i18n-ignore>3. 位置情報と機微情報</h2>
+<p data-site-i18n-ignore>関連する質問に必要で許可がある場合のみ前景で測位します。アプリはシステムで地名を取得し、ウェブは座標と IP を BigDataCloud に送る場合があります。距離計算用の座標はゲートウェイに、地名はモデルや検索サービスに送られ回答に残る場合があります。データとプライバシーまたは端末の権限で無効にして都市を入力できます。不要な機微情報の送信はお控えください。成人向けです。未成年者、特に14歳未満の誤送信は保護者から削除をご依頼ください。</p>
+<h2 data-site-i18n-ignore>4. 保存と提供</h2>
+<p data-site-i18n-ignore>サービス提供、安全確保、法的義務のため必要な範囲でクラウドデータベース、オブジェクト保存、認証、モデル、安全サービスを利用します。一部のデータは中国本土外で処理されます。最初のページ表示時にも IP とリクエスト情報が海外のノードに送信される場合があります。提供先、連絡先、対象、場所、期間、リスクは独立した「個人情報の越境移転に関する説明」をご覧ください。HTTPS、セッション検証、アクセス制御、電話番号の暗号化を使用します。会話削除や退会後もバックアップや法定の安全記録が残る場合があります。</p>
+<h2 data-site-i18n-ignore>5. 権利</h2>
+<p data-site-i18n-ignore>設定でアカウント管理、移転同意の確認と撤回ができます。開示、複製、訂正、削除、制限、苦情は窓口で本人確認後に対応します。任意機能を断っても登録できます。必要な移転を断るとクラウドサービスが制限されます。撤回でアカウントや会話が自動削除されたり Pro が解約されたりしません。重要な変更時は該当事項について再同意を求めます。</p>
+<a data-site-i18n-ignore href="transfer.html?lang=ja">個人情報の越境移転に関する説明</a></article></template></main>
 <script>
-function showGlobalLoading() {
-  const el = document.getElementById("loadingBar");
-  if (el) el.classList.add("active");
-}
-
-function hideGlobalLoading() {
-  const el = document.getElementById("loadingBar");
-  if (el) el.classList.remove("active");
-}
-
-// 页面进入立即关闭 loading（防止跨页面残留）
-document.addEventListener("DOMContentLoaded", () => {
-  hideGlobalLoading();
-});
-
-document.querySelectorAll("a").forEach(a => {
-  a.addEventListener("click", () => {
-    showGlobalLoading();
+  // Keep legal text outside automatic translation. Explicit language wins.
+  let lang = new URLSearchParams(location.search).get('lang');
+  try { lang ||= localStorage.getItem('lang'); } catch {}
+  lang = (lang || navigator.language).split('-')[0];
+  if (!['zh','en','ja'].includes(lang)) lang = 'en';
+  if (lang !== 'zh') document.querySelector('article').replaceWith(document.getElementById(lang).content.cloneNode(true));
+  document.querySelector('article').setAttribute('data-site-i18n-ignore', '');
+  document.addEventListener('DOMContentLoaded', () => {
+    document.title = document.querySelector('h1').textContent;
+    document.documentElement.lang = lang;
   });
-});
 </script>
 </body>
 </html>
