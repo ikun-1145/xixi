@@ -150,7 +150,7 @@
           assert(snapshot);
           if (issueSession && res.status === 409 && global.SunlandWebSession?.conflict(data)) return data;
           if (issueSession && res.status === 429 && data?.error === 'DEVICE_FREQUENCY') throw Object.assign(failure('RATE_LIMITED'), { deviceFrequency: true });
-          if(!res.ok){const code=Object.hasOwn(messages,data?.code)?data.code:res.status===401?'UNAUTHORIZED':'SERVICE_UNAVAILABLE';throw failure(code);}
+          if(!res.ok){const code=Object.hasOwn(messages,data?.code)?data.code:res.status===401?'UNAUTHORIZED':'SERVICE_UNAVAILABLE';throw Object.assign(failure(code),{status:res.status, rejected:data?.success===false});}
           if(!data||typeof data!=='object'||Array.isArray(data))throw failure('SERVICE_UNAVAILABLE');
           return data;
         })(),new Promise((_,reject)=>{timer=global.setTimeout(()=>{controller.abort();reject(failure('TIMEOUT'));},deadlineMs);})]);
@@ -176,9 +176,18 @@
           if(r.success!==true||r.challenge_id!==challenge_id||!Number.isInteger(r.retry_after)||r.retry_after<0||r.retry_after>600||!Number.isInteger(r.expires_in)||r.expires_in<0||r.expires_in>300)throw failure('SERVICE_UNAVAILABLE');
         } catch(error) {
           if(error?.code==='SESSION_CHANGED')throw error;
+          if(!registration && error?.status===429 && ['RATE_LIMITED','BUDGET_EXCEEDED','CANARY_LIMITED'].includes(error.code)) {
+            clearPending(challenge_id);rememberCooldown(phone,60);throw failure('RATE_LIMITED');
+          }
+          // Legacy registration can have a pending operation even on a throttle.
+          // An unexpected HTTP status or incomplete provider denial is ambiguous.
+          if (['RATE_LIMITED','BUDGET_EXCEEDED','CANARY_LIMITED'].includes(error?.code) ||
+              (error?.code==='PROVIDER_RATE_LIMITED' && (!error.rejected || error.status!==429))) {
+            throw failure('SEND_UNCERTAIN');
+          }
           // These ingress/admission failures are established before any paid reservation.
-          if(['CONSENT_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','CANARY_LIMITED','RELEASE_CONFIG',
-              'RATE_LIMITED','BUDGET_EXCEEDED','REAUTH_REQUIRED','REAUTH_INVALID'].includes(error?.code)) {
+          if(['CONSENT_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','RELEASE_CONFIG',
+              'REAUTH_REQUIRED','REAUTH_INVALID'].includes(error?.code)) {
             clearPending(challenge_id);throw error;
           }
           if (['PROVIDER_AUTH','PROVIDER_CONFIG','PROVIDER_RATE_LIMITED'].includes(error?.code)) {
