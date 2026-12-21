@@ -5,28 +5,38 @@
   const privacy = el('privacyGrant'), transfer = el('transferGrant');
   const status = granted => t(granted ? 'active' : 'inactive');
   const grant = el('grantConsent'), check = el('checkStatus');
+  const owner = localStorage.getItem('token');
   let busy = false;
   translate(document);
   function resume() {
     const target = sessionStorage.getItem('sunland.restore.target') || '/ai.html';
     sessionStorage.removeItem('sunland.restore.target');
     sessionStorage.setItem('sunland.restore.once', Date.now());
-    location.replace(/^\/(ai|ai_settings|announcements|achievements|copilot|verify)(\.html)?([?#]|$)/.test(target) ? target : '/ai.html');
+    location.replace(/^\/(ai|ai_settings|announcements|achievements|pricing|copilot|verify)(\.html)?([?#]|$)/.test(target) ? target : '/ai.html');
   }
   async function run(action) {
     if (busy) return;
-    busy = true;
     const before = localStorage.getItem('token');
+    // A choice made on one account must never be submitted for another.
+    if (before !== owner && !window.SunlandWebSession?.sameSession(owner, before)) {
+      if (privacy) privacy.checked = false;
+      if (transfer) transfer.checked = false;
+      location.reload();
+      return;
+    }
+    busy = true;
     if (settings) settings.disabled = true;
     else grant.disabled = check.disabled = true;
     try {
       const result = await request(action, privacy?.checked === true, transfer?.checked === true);
+      if (window.TransferConsent.signal?.aborted) return;
       const valid = result.privacy && result.transfer;
       remember(valid);
       if (settings) {
         if (!valid) {
           if (action === 'withdraw') sessionStorage.setItem('sunland.checkAfterWithdrawal', '1');
           sessionStorage.setItem('sunland.restore.target', '/ai_settings.html');
+          window.TransferConsent.stop?.();
           location.replace('/consent.html');
           return;
         }

@@ -343,3 +343,15 @@ test('prior login cannot issue a session after withdrawal', async () => {
   assert.equal(result.response.status,428);
   assert.equal(calls.some(([action])=>action==='sign'),false);
 });
+
+test('2.2.0+55 cannot silently create a phone account or send SMS without a declaration',async()=>{
+  const {worker,env,calls}=fixture({unauthorized:true});
+  for (const route of ['send-code','verify-code','unified/verify','unified/register-phone']) {
+    const response=await worker.fetch(new Request('https://local.invalid/v1/phone/'+route,{
+      method:'POST',headers:{'Content-Type':'application/json','X-Sunland-Ios-Build':'55'},
+      body:JSON.stringify({phone:PHONE,purpose:'login',challenge_id:UUID})
+    }),env,{});
+    assert.equal(response.status,428);
+  }
+  assert.deepEqual(calls,[]);
+});
