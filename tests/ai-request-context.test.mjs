@@ -42,7 +42,8 @@ function extractTitleGenerator(dependencies) {
 function extractScheduleTitle({ conversations, generateTitleFromAI }) {
   const start = aiApp.indexOf('function scheduleRequestTitle');
   const end = aiApp.indexOf('function addRegenerateButton', start);
-  const source = aiApp.slice(start, end);
+  const temporaryGuard = aiApp.match(/function isTemporaryChat\(id\) \{[\s\S]*?\n\}/)[0];
+  const source = temporaryGuard + '\n' + aiApp.slice(start, end);
   const requestCoordinator = {
     target(requestContext) {
       return conversations.find(item => item.id === requestContext.conversationId) || null;

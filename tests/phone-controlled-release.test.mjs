@@ -1,3 +1,5 @@
+import {reviewedWorker,sourceRoot} from './phone-review-fixture.mjs';
+import {execFileSync} from 'node:child_process';
 import test, { after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
@@ -8,7 +10,15 @@ import { PGlite } from '@electric-sql/pglite';
 import { buildControlledRelease, BASELINE_NORMALIZED_SHA, patchOtp } from '../scripts/build-controlled-phone-release.mjs';
 import { signedAdmission } from '../workers/phone-auth/otp-admission.js';
 import { deploymentPreflight, PHONE_SECRET_NAMES } from '../scripts/check-phone-deployment.mjs';
-const built = await buildControlledRelease();
+const gitDir=process.env.GIT_DIR;
+let built;
+try {
+  process.env.GIT_DIR=execFileSync('git',['-C',sourceRoot,'rev-parse','--absolute-git-dir'],{encoding:'utf8'}).trim();
+  built=await buildControlledRelease({workerRoot:await reviewedWorker()});
+} finally {
+  if (gitDir===undefined) delete process.env.GIT_DIR;
+  else process.env.GIT_DIR=gitDir;
+}
 const directory = await mkdtemp(join(tmpdir(), 'sunland-controlled-tests-'));
 after(() => rm(directory, { recursive: true, force: true }));
 const workers = {};

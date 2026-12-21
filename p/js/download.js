@@ -112,13 +112,15 @@
       notes.replaceChildren();
       let list;
       for (const line of content.split('\n').map(line => line.trim()).filter(Boolean)) {
-        if (/^[-*]\s/.test(line)) {
+        const bullet = /^[-*]\s/.test(line);
+        if (bullet || !sections.size) {
           if (!list) {
             list = document.createElement('ul');
             notes.append(list);
           }
           const item = document.createElement('li');
-          item.textContent = line.slice(2).trim();
+          const text = bullet ? line.slice(2).trim() : line;
+          item.textContent = sections.size ? text : i18n.translate(text);
           list.append(item);
         } else {
           list = null;

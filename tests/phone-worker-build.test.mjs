@@ -1,3 +1,4 @@
+import {reviewedWorker} from './phone-review-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
@@ -6,7 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import { buildPhoneAuthWorker } from '../scripts/build-phone-auth-worker.mjs';
 test('actual existing Worker bundles with phone wrapper and public DO export without source edits',async t=>{
- const result=await buildPhoneAuthWorker();
+ const result=await buildPhoneAuthWorker({workerRoot:await reviewedWorker()});
  assert.ok(result.code.includes('PhoneAuthCoordinator'));
  const directory=await mkdtemp(join(tmpdir(),'sunland-phone-build-'));
  t.after(()=>rm(directory,{recursive:true,force:true}));
