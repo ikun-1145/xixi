@@ -7,7 +7,7 @@
   <script defer src="p/js/site-i18n.js?v=20261204-stable"></script>
 
 <title>登录霜蓝 AI</title>
-<script src="p/js/web-session.js?v=2"></script>
+<script src="p/js/web-session.js?v=3"></script>
 <script src="p/js/web-devices.js?v=2"></script>
 <link rel="stylesheet" href="p/css/web-devices.css?v=1">
 <link rel="manifest" href="/manifest.json">
@@ -47,22 +47,6 @@ function getPostLoginTarget() {
     if (!/^[A-Za-z0-9_\-]+\.html$/.test(t)) return def; // 只放行站内 .html 文件名
     return t;
   } catch (e) { return def; }
-}
-
-// 已登录守卫：若本地已存在【未过期】的 token，直接进入目标页，避免已登录用户重复登录。
-// 注意：这里必须先校验 token 是否过期/合法，否则当业务页（如 copilot.html）持有一个
-// 已失效且刷新失败的旧 token 时，用户点击“去登录”会被本守卫立刻弹回原页面，
-// 表现为“点了去登录却停在原地”（该问题在部分浏览器下更容易复现）。
-function isTokenUsable(tk) {
-  if (!tk) return false;
-  try {
-    const payload = decodeJwtPayload(tk);
-    if (!payload) return String(tk).indexOf(".") === -1; // 非 JWT token 交由后端判定；损坏 JWT 视为无效
-    if (!payload.exp) return true; // 无 exp 字段则视为长期有效，交由后端判定
-    return payload.exp * 1000 > Date.now() + 5000;
-  } catch (e) {
-    return false; // 解析失败视为无效 token
-  }
 }
 
 function decodeJwtPayload(tk) {
@@ -125,7 +109,8 @@ function normalizeLoginUser(data, fallbackEmail) {
 (function () {
   try {
     const tk = localStorage.getItem("token");
-    if (tk && (isTokenUsable(tk) || window.SunlandWebSession?.sessionId(tk))) {
+    if (!window.SunlandWebSession?.hasLocalSession) return;
+    if (window.SunlandWebSession.hasLocalSession(tk)) {
       const user = normalizeLoginUser({ token: tk }, "");
       if (user?.id) localStorage.setItem("user", JSON.stringify(user));
       location.replace(getPostLoginTarget());

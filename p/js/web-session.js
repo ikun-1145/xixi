@@ -19,6 +19,14 @@
     const sid = claims(value)?.sid;
     return uuid.test(sid ?? '') ? sid : null;
   };
+  function hasLocalSession(value) {
+    if (typeof value !== 'string' || !value) return false;
+    const payload = claims(value);
+    // Managed sessions can still renew an expired access token. Legacy opaque tokens
+    // are verified by the backend when used.
+    if (!payload) return !value.includes('.');
+    return Boolean(sessionId(value) || !payload.exp || payload.exp * 1000 > Date.now() + 5000);
+  }
   const needsRenewal = (value, leadMs = 60_000) => Boolean(sessionId(value) &&
     !(claims(value)?.exp * 1000 > Date.now() + leadMs));
   const sameSession = (previous, next) => Boolean(sessionId(previous) &&
@@ -147,6 +155,6 @@
       ? { grant: data.device_grant, devices: data.devices } : null;
   }
 
-  global.SunlandWebSession = Object.freeze({ sessionId, sameSession, needsRenewal, capabilities,
+  global.SunlandWebSession = Object.freeze({ sessionId, hasLocalSession, sameSession, needsRenewal, capabilities,
     serialize, loginOptions, issued, renew, clear, revokeIssued, logout, devices, conflict });
 })(globalThis);
