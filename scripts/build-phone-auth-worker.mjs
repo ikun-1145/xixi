@@ -47,7 +47,7 @@ export async function buildStandalonePhoneWorker({workerRoot=process.env.SUNLAND
   const normalized = (await esbuild.transform(baseline,{loader:'js',format:'esm',minifyWhitespace:true,legalComments:'none',target:'es2022'})).code;
   if (sha(normalized)!=='73217b53fa4f0424ee31634000ebbc74e046cb41408290fa8ce7897ab592d645') throw Error('Production baseline drift');
   for (const name of Object.keys(files)) delete files[name];
-  const built = await esbuild.build({...options,entryPoints:[resolve(project,'workers/phone-auth/standalone-entry.js')],external:['cloudflare:workers'],plugins:[plugin(true)]});
+  const built = await esbuild.build({...options,minifyWhitespace:true,entryPoints:[resolve(project,'workers/phone-auth/standalone-entry.js')],external:['cloudflare:workers'],plugins:[plugin(true)]});
   const code = built.outputFiles[0].text;
   if (!files['src/login-alert.js'] || !code.includes('sunland_login_alert') || !code.includes('login-alert-ip') || !code.includes('LOGIN_ALERT_RETRIES') || !code.includes('sessionEmail')) {
     throw Error('Selected session helpers lack the device login alert contract');
