@@ -20,6 +20,7 @@ function fixture(options = {}) {
     authorizeDelete: async input => { calls.push(['delete', input]); return { ok: true, deletion_job_id: UUID, deletion_token: PROOF, expires_in: 600 }; },
   };
   const hooks = {
+    startVerifiedApplicationSession: options.startSession,
     getUserFromRequest: async () => options.unauthorized ? null : { id: 'existing-user', email: 'stale@example.test' },
     getUserStatus: async () => options.unavailable ? null : { identityStatus: options.state || 'active', isBanned: options.banned || false },
     accountStatusRejection: (state, operation) => !state ? { error: 'User status unavailable', status: 503 } : state.identityStatus !== 'active' ? { error: 'ACCOUNT_NOT_ACTIVE', status: 403 } : state.isBanned && operation !== 'account_delete' ? { error: 'ACCOUNT_BANNED', status: 403 } : null,
@@ -324,4 +325,16 @@ test('canonical 32-byte proofs accept every valid final base64url character', as
   }
   assert.equal(endings.size, 16);
   assert.equal(calls.filter(x => x[0] === 'mutate').length, 16);
+});
+
+test('phone OTP forwards execution context but never treats profile email as fresh verification',async()=>{
+  let seen;
+  const {invoke,env}=fixture({startSession:async (_req,_env,user,_extra,ctx,verified,key)=>{
+    seen={user,ctx,verified,hasKey:!!key};
+    return Response.json({ok:true});
+  }});
+  Object.assign(env,{LOGIN_ALERTS_ENABLED:'true',PHONE_REAUTH_EMAIL_API_KEY:'mock-mail'});
+  const {response}=await invoke('/v1/phone/verify-code',{...checkBody(),operation_id:UUID});
+  assert.equal(response.status,200);
+  assert.deepEqual(seen,{user:'existing-user',ctx:{},verified:undefined,hasKey:true});
 });

@@ -24,6 +24,8 @@ export class AdminPhoneLookup extends WorkerEntrypoint {
 
 const hooks = { getUserFromRequest, getUserStatus, accountStatusRejection, applicationSigningSecret,
   signJWT, callIdentityRpc, readJsonBodyWithLimit, json, createEmailOtp, sendPhoneReauthEmail,
+  recordVerifiedMailbox: applicationAuthority['recordVerifiedMailbox'],
+  observeOtp: applicationAuthority['observeOtp'],
   startVerifiedApplicationSession: applicationAuthority['startVerifiedApplicationSession'],
   phoneSessionCors: applicationAuthority['phoneSessionCors'] };
 const worker = createPhoneAuthWorker({ fetch(request, env) {

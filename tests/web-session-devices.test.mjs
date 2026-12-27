@@ -56,6 +56,7 @@ function assertCookieRequest(init) {
 for (const mode of ['email', 'phone']) {
   test(`${mode}: device conflict keeps JWT and grant out of storage until an explicitly completed login`, async t => {
     const w = browser(t, source('login.html'));
+    w.localStorage.setItem('lang','ja');
     const doc = w.document;
     const calls = [];
     let installation, completeCalls = 0;
@@ -75,6 +76,7 @@ for (const mode of ['email', 'phone']) {
         return Response.json({ success: true, challenge_id: body.challenge_id, expires_in: 300, retry_after: 60 });
       }
       assertCookieRequest(init);
+      if (path.endsWith('/verify-code') || body.action === 'complete') assert.equal(init.headers['Accept-Language'],'ja');
       if (path.endsWith('/verify-code')) {
         installation = init.headers['X-Sunland-Device'];
         assert.match(installation, /^[0-9a-f-]{36}$/);
