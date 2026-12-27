@@ -11,7 +11,7 @@ const helpers = ['getUserFromRequest','getUserStatus','accountStatusRejection','
 export async function buildStandalonePhoneWorker({workerRoot=process.env.SUNLAND_AUTH_WORKER_ROOT || resolve(project,'../../sunland_ai_app/worker'),
   sourceRef=process.env.SUNLAND_AUTH_WORKER_SESSION_REF, localSessionReview=false}={}) {
   workerRoot = resolve(workerRoot);
-  if (!localSessionReview) sourceRef ??= 'cf4862c5640551a5fa67ce891719a030a176f545';
+  if (!localSessionReview) sourceRef ??= '95c089ba277e849e60d7b7c8a6fd33230ba0c0bb';
   const esbuild = createRequire(resolve(workerRoot,'package.json'))('esbuild');
   if (sourceRef && !/^[a-f0-9]{40}$/.test(sourceRef)) throw Error('Session authority requires a full Git commit');
   if (sourceRef && localSessionReview) throw Error('Choose a Git commit or local review');
@@ -49,7 +49,7 @@ export async function buildStandalonePhoneWorker({workerRoot=process.env.SUNLAND
   for (const name of Object.keys(files)) delete files[name];
   const built = await esbuild.build({...options,entryPoints:[resolve(project,'workers/phone-auth/standalone-entry.js')],external:['cloudflare:workers'],plugins:[plugin(true)]});
   const code = built.outputFiles[0].text;
-  if (!files['src/login-alert.js'] || !code.includes('sunland_login_alert') || !code.includes('login-alert-ip') || !code.includes('LOGIN_ALERT_RETRIES')) {
+  if (!files['src/login-alert.js'] || !code.includes('sunland_login_alert') || !code.includes('login-alert-ip') || !code.includes('LOGIN_ALERT_RETRIES') || !code.includes('sessionEmail')) {
     throw Error('Selected session helpers lack the device login alert contract');
   }
   for (const forbidden of ['OTP_MAINTENANCE','CODE_STORE','api.deepseek.com']) if (code.includes(forbidden)) throw Error('Unrelated authentication or AI dependency in standalone bundle');

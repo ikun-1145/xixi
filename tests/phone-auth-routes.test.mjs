@@ -21,6 +21,7 @@ function fixture(options = {}) {
   };
   const hooks = {
     startVerifiedApplicationSession: options.startSession,
+    recordVerifiedMailbox: (_req,_env,_ctx,user,email)=>calls.push(['verified',user,email]),
     getUserFromRequest: async () => options.unauthorized ? null : { id: 'existing-user', email: 'stale@example.test' },
     getUserStatus: async () => options.unavailable ? null : { identityStatus: options.state || 'active', isBanned: options.banned || false },
     accountStatusRejection: (state, operation) => !state ? { error: 'User status unavailable', status: 503 } : state.identityStatus !== 'active' ? { error: 'ACCOUNT_NOT_ACTIVE', status: 403 } : state.isBanned && operation !== 'account_delete' ? { error: 'ACCOUNT_BANNED', status: 403 } : null,
@@ -137,6 +138,7 @@ test('authenticated status returns only the masked phone and authoritative email
 test('email reauth consumes OTP for current DB email and session, ignores JWT stale email', async () => {
   const { invoke, calls } = fixture();
   assert.deepEqual((await invoke('/v1/phone/reauth/email', { code: '123456', action: 'bind' })).data, { reauth_token: PROOF, expires_in: 300 });
+  assert.deepEqual(calls.filter(x=>x[0]==='verified'),[['verified','existing-user','current@example.test']]);
   assert.equal(calls.find(x => x[0] === 'otp')[1].email, 'current@example.test');
   const grant = calls.find(x => x[0] === 'grant')[1];
   assert.deepEqual({ ...grant, sessionHash: 'session' }, { userId: 'existing-user', sessionHash: 'session', purpose: 'bind', method: 'email', subject: 'current@example.test' });
@@ -337,4 +339,10 @@ test('phone OTP forwards execution context but never treats profile email as fre
   const {response}=await invoke('/v1/phone/verify-code',{...checkBody(),operation_id:UUID});
   assert.equal(response.status,200);
   assert.deepEqual(seen,{user:'existing-user',ctx:{},verified:undefined,hasKey:true});
+});
+
+test('rejected OTP never establishes email ownership',async()=>{
+  const f=fixture({otpCode:'INVALID'});
+  assert.equal((await f.invoke('/v1/phone/reauth/email',{code:'123456',action:'bind'})).data.code,'CODE_INVALID');
+  assert.equal(f.calls.some(x=>x[0]==='verified'),false);
 });

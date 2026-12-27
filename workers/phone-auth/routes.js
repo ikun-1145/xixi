@@ -74,9 +74,13 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
         function sendVerification(options) {
           if (env.LOGIN_ALERTS_ENABLED !== 'true' || !hooks.observeOtp) return hooks.sendPhoneReauthEmail(options);
           return hooks.sendPhoneReauthEmail({...options,fetchImpl:async (url,init)=>{
-            const response = await fetch(url,init);
-            hooks.observeOtp(executionContext,env,rpc,response);
-            return response;
+            let response;
+            try {
+              response = await fetch(url,init);
+              return response;
+            } finally {
+              hooks.observeOtp(executionContext,env,rpc,response);
+            }
           }});
         }
         const respond = value => hooks.json(value, 200, env);
@@ -96,7 +100,9 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           if (v2) return v2;
           if (required) throw new PhoneAuthError('IDENTITY_UNAVAILABLE',503);
           const user = {id:result.user_id,email:result.email};
-          return respond({...extra,token:await hooks.signJWT(user,signingSecret()),user});
+          const token = await hooks.signJWT(user,signingSecret());
+          if (verified) hooks.recordVerifiedMailbox?.(request,env,executionContext,result.user_id,verified);
+          return respond({...extra,token,user});
         }
         async function authenticated(operation = 'protected') {
           const user = await hooks.getUserFromRequest(request, env);
@@ -285,6 +291,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             await sms.checkPhoneCode(env, { phone: input.phone, purpose: reauthPurpose(input.action), challenge_id: input.challenge_id, code: input.code }, { ...context(auth), reauthentication: true });
           }
           const grant = await identity.issueGrant({ ...auth, purpose: input.action, method: email ? 'email' : 'phone', subject });
+          if (email) hooks.recordVerifiedMailbox?.(request,env,executionContext,auth.userId,subject);
           return respond({ reauth_token: grant.reauth_token, expires_in: grant.expires_in });
         }
         if (route === 'bind-email/send' || route === 'bind-email') {
