@@ -723,6 +723,7 @@
     ["霜蓝 AI 隐私政策", "Sunland AI Privacy Policy", "Sunland AI プライバシーポリシー"],
     ["最后更新：2026-07-25", "Last updated: July 25, 2026", "最終更新日：2026年7月25日"],
     ["我们非常重视您的隐私与数据安全，请在使用前仔细阅读本政策。", "We take your privacy and data security seriously. Please read this policy carefully before using the service.", "当サービスはプライバシーとデータの安全を重視しています。ご利用前に本ポリシーをよくお読みください。"],
+    ["一、我们收集的信息", "1. Information we collect", "1. 収集する情報"],
     ["一、我们如何收集信息", "1. Information We Collect", "1. 収集する情報"],
     ["我们可能通过以下方式收集信息：", "We may collect information in the following ways:", "当サービスは、次の方法で情報を収集する場合があります："],
     ["1. 您主动提供的信息：", "1. Information you provide:", "1. お客様が提供する情報："],

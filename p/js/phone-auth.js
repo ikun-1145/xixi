@@ -4,6 +4,7 @@
   const cool = new Map();
   const sendPurposes = ['login','bind','change','reauth','delete-reauth'];
   const messages = {
+    CONSENT_REQUIRED:'请分别确认两项授权后再继续', REGISTRATION_REQUIRED:'请先选择注册新账号',
     REGISTRATION_DISABLED:'暂未开放手机号新用户注册', CANARY_LIMITED:'本次短信验收额度已用完', CANARY_DENIED:'当前号码不在短信验收范围', RELEASE_CONFIG:'手机号发布配置暂不可用',
     INVALID_REQUEST:'请检查手机号和6位验证码', BUSY:'正在处理…', SESSION_CHANGED:'登录状态已变化，请重新进行安全验证',
     UNAUTHORIZED:'登录已失效，请重新登录', ACCOUNT_NOT_ACTIVE:'账号正在注销或已注销，无法登录', ACCOUNT_BANNED:'当前账号无法登录',
@@ -143,13 +144,13 @@
         const result=await Promise.race([(async()=>{
           const options = issueSession ? await global.SunlandWebSession?.loginOptions(fetchImpl) : null;
           assert(snapshot);
-          const res=await fetchImpl(API+path,{method:'POST',credentials:options?.credentials ?? 'omit',redirect:'error',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+snapshot.token}:{}),...options?.headers},body:JSON.stringify(input),signal:controller.signal});
+          const res=await fetchImpl(API+path,{method:'POST',credentials:options?.credentials ?? 'omit',redirect:'error',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+snapshot.token}:global.loginConsentHeaders?.()),...options?.headers},body:JSON.stringify(input),signal:controller.signal});
           const data=await res.json();
           if (issueSession && !current(snapshot)) await global.SunlandWebSession?.revokeIssued(data);
           assert(snapshot);
           if (issueSession && res.status === 409 && global.SunlandWebSession?.conflict(data)) return data;
           if (issueSession && res.status === 429 && data?.error === 'DEVICE_FREQUENCY') throw Object.assign(failure('RATE_LIMITED'), { deviceFrequency: true });
-          if(!res.ok){const code=Object.hasOwn(messages,data?.code)?data.code:res.status===401?'UNAUTHORIZED':'SERVICE_UNAVAILABLE';throw failure(code);}
+          if(!res.ok){const code=Object.hasOwn(messages,data?.code)?data.code:res.status===401?'UNAUTHORIZED':'SERVICE_UNAVAILABLE';throw Object.assign(failure(code),{status:res.status, rejected:data?.success===false});}
           if(!data||typeof data!=='object'||Array.isArray(data))throw failure('SERVICE_UNAVAILABLE');
           return data;
         })(),new Promise((_,reject)=>{timer=global.setTimeout(()=>{controller.abort();reject(failure('TIMEOUT'));},deadlineMs);})]);
@@ -175,9 +176,18 @@
           if(r.success!==true||r.challenge_id!==challenge_id||!Number.isInteger(r.retry_after)||r.retry_after<0||r.retry_after>600||!Number.isInteger(r.expires_in)||r.expires_in<0||r.expires_in>300)throw failure('SERVICE_UNAVAILABLE');
         } catch(error) {
           if(error?.code==='SESSION_CHANGED')throw error;
+          if(!registration && error?.status===429 && ['RATE_LIMITED','BUDGET_EXCEEDED','CANARY_LIMITED'].includes(error.code)) {
+            clearPending(challenge_id);rememberCooldown(phone,60);throw failure('RATE_LIMITED');
+          }
+          // Legacy registration can have a pending operation even on a throttle.
+          // An unexpected HTTP status or incomplete provider denial is ambiguous.
+          if (['RATE_LIMITED','BUDGET_EXCEEDED','CANARY_LIMITED'].includes(error?.code) ||
+              (error?.code==='PROVIDER_RATE_LIMITED' && (!error.rejected || error.status!==429))) {
+            throw failure('SEND_UNCERTAIN');
+          }
           // These ingress/admission failures are established before any paid reservation.
-          if(['IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','CANARY_LIMITED','RELEASE_CONFIG',
-              'RATE_LIMITED','BUDGET_EXCEEDED','REAUTH_REQUIRED','REAUTH_INVALID'].includes(error?.code)) {
+          if(['CONSENT_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','RELEASE_CONFIG',
+              'REAUTH_REQUIRED','REAUTH_INVALID'].includes(error?.code)) {
             clearPending(challenge_id);throw error;
           }
           if (['PROVIDER_AUTH','PROVIDER_CONFIG','PROVIDER_RATE_LIMITED'].includes(error?.code)) {

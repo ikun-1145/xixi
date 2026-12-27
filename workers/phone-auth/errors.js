@@ -1,4 +1,5 @@
 const MESSAGES = Object.freeze({
+  CONSENT_REQUIRED: '请确认当前版本的隐私政策和个人信息出境说明',
   SMS_DISABLED: '短信认证暂未启用',
   SMS_CONFIG: '短信认证配置不可用',
   RELEASE_CONFIG: '短信发布配置不可用',

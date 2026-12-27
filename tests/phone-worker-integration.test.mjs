@@ -1,3 +1,4 @@
+import {reviewedWorker,installConsent,consentRpc} from './phone-review-fixture.mjs';
 // Actual authoritative Worker source + new modules + real PostgreSQL WASM SQL.
 // All HTTP (including provider/captcha/database) is intercepted; no live network.
 import test, {after,mock} from 'node:test';
@@ -11,7 +12,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {JSDOM} from 'jsdom';
 import {buildPhoneAuthWorker} from '../scripts/build-phone-auth-worker.mjs';
 import {SINGLETON_NAME} from '../workers/phone-auth/coordinator.js';
-const built=await buildPhoneAuthWorker();
+const built=await buildPhoneAuthWorker({workerRoot:await reviewedWorker()});
 const directory=await mkdtemp(join(tmpdir(),'sunland-phone-integration-'));
 after(()=>rm(directory,{recursive:true,force:true}));
 const file=join(directory,'worker.mjs');
@@ -60,6 +61,7 @@ test('real Worker fetch integrates identity, original JWT/email/database-token a
  for(const file of ['20261115003339_phone_registration_verified_email.sql','20261119140108_phone_only_registration.sql']) {
   await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
  }
+ await installConsent(db);
  const env={JWT_SECRET:secret,SUPABASE_JWT_SECRET:'mock-database-jwt-secret',SUPABASE_PROJECT_URL:'https://database.test.invalid',SUPABASE_SECRET_KEY:'sb_secret_mock_only',
  PHONE_IDENTITY_ENABLED:'true',PHONE_IDENTITY_LOOKUP_KEY:'mock-lookup-secret-more-than-32-chars',PHONE_IDENTITY_LOOKUP_KEY_ID:'v1',
  PHONE_IDENTITY_ENCRYPTION_KEYS:JSON.stringify({v1:Buffer.alloc(32,7).toString('base64url')}),PHONE_IDENTITY_ENCRYPTION_KEY_ID:'v1',
@@ -81,6 +83,7 @@ test('real Worker fetch integrates identity, original JWT/email/database-token a
   if(url.hostname==='challenges.cloudflare.com')return Response.json({success:true,hostname:'sunland.dev',action:captchaAction,challenge_ts:new Date().toISOString()});
   if(url.hostname==='dypnsapi.aliyuncs.com'){smsCalls++;return Response.json({Success:true,Code:'OK',Model:{VerifyResult:'PASS'}});}
   assert.equal(url.hostname,'database.test.invalid','live network forbidden');
+  const receipt=await consentRpc(db,url,body);if(receipt)return receipt;
   if(url.pathname==='/rest/v1/rpc/sunland_phone_identity') {
    const r=await db.query('select sunland_phone_identity($1,$2::jsonb) result',[body.p_action,JSON.stringify(body.p_data)]);return Response.json(r.rows[0].result);
   }
@@ -102,7 +105,7 @@ test('real Worker fetch integrates identity, original JWT/email/database-token a
  const coordinator=new bundle.PhoneAuthCoordinator({storage:store},env);
  env.PHONE_AUTH_COORDINATOR={getByName(){return {fetch:r=>coordinator.fetch(r)};}};
  const request=async(path,body={},token)=>{
-  const response=await bundle.default.fetch(new Request('https://api.sunland.dev'+path,{method:'POST',headers:{'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)}),env,{});
+  const response=await bundle.default.fetch(new Request('https://api.sunland.dev'+path,{method:'POST',headers:{'X-Sunland-Consent':'web:1:1:register','Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)}),env,{});
   const output=await response.json(); const responseSchema=contract.paths[path]?.post.responses[String(response.status)]?.content['application/json'].schema; if(path.startsWith('/v1/phone/')&&!path.startsWith('/v1/phone/unified/')){assert.ok(responseSchema,`undocumented status ${response.status}`);assertSchema(output,responseSchema);} return {status:response.status,body:output,headers:response.headers};
  };
  const send=async(phone,purpose='login',token,reauth_token)=>{captchaAction='phone_'+purpose;const r=await request('/v1/phone/send-code',{phone,purpose,turnstile_token:crypto.randomUUID(),...(reauth_token?{reauth_token}:{})},token);assert.equal(r.status,200,JSON.stringify(r.body));return r.body.challenge_id;};
@@ -196,6 +199,7 @@ test('real Worker fetch integrates identity, original JWT/email/database-token a
   });
   await t.test('website API client uses unified registration and preserves phone management contracts',async()=>{
    const dom=new JSDOM('',{url:'https://sunland.dev',runScripts:'outside-only'});dom.window.AbortController=AbortController;dom.window.crypto.randomUUID=crypto.randomUUID.bind(crypto);
+   dom.window.loginConsentHeaders=()=>({'X-Sunland-Consent':'web:1:1:register'});
    dom.window.eval(await readFile(new URL('../p/js/phone-auth.js',import.meta.url),'utf8'));
    Object.assign(env, {PHONE_CAPTCHA_PROVIDER:'geetest',GEETEST_ID:'a'.repeat(32),GEETEST_SERVER_KEY:'synthetic-geetest-key'});
    const client=dom.window.SunlandPhoneAuth.createClient({captcha:async()=>JSON.stringify({

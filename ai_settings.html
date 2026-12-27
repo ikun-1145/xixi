@@ -2,6 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+<script src="p/js/transfer-consent.js"></script>
+<script src="p/js/consent-guard.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="sunland-phone-ui-enabled" content="true">
   <script>
@@ -1384,6 +1386,14 @@ body.dark .avatar-upload-hint {
     </div>
     <script type="module" src="ai/device-location.js?v=20261203-memory-ui"></script>
     <div class="section-label">隐私与诊断</div>
+    <section class="card diagnostics-body consent-panel" data-site-i18n-ignore>
+      <a data-consent="transfer" target="_blank" rel="noopener"></a>
+      <div id="transferStatus" role="status"></div>
+      <p data-consent="impact"></p>
+      <button type="button" id="changeTransfer" disabled data-consent="withdraw"></button>
+    </section>
+    <link rel="stylesheet" href="p/css/transfer-consent.css">
+    <script defer src="p/js/consent-center.js"></script>
     <details id="betaDiagnosticsSection" class="card beta-diagnostics">
       <summary
         id="betaDiagnosticsSummary"
@@ -2167,7 +2177,7 @@ document.querySelectorAll("a").forEach(a => {   a.addEventListener("click", () =
 <script type="module" src="ai/sunland-data-controls.js"></script>
 <script type="module" src="ai/announcement-entry.js"></script>
 <script type="module" src="ai/sunland-beta-diagnostics.js?v=20261204-stable"></script>
-<script type="module" src="ai/account-delete.js?v=20261208-bindings-1"></script>
+<script type="module" src="ai/account-delete.js?v=20261220-consent"></script>
 <script type="module">
   import { localizeAchievements } from './ai/achievements-copy.js';
   const localize = () => localizeAchievements(document.getElementById('achievementSettingsEntry'));

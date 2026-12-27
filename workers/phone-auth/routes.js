@@ -52,7 +52,9 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
       const path = new URL(request.url).pathname;
       const route = path.startsWith(PREFIX) ? path.slice(PREFIX.length) : '';
       if (request.method === 'OPTIONS' && ROUTES.has(route) && hooks.phoneSessionCors) {
-        return hooks.phoneSessionCors(await existingWorker.fetch(request,env,executionContext),request,env);
+        const response = await hooks.phoneSessionCors(await existingWorker.fetch(request,env,executionContext),request,env);
+        response.headers.append('Access-Control-Allow-Headers','X-Sunland-Consent');
+        return response;
       }
       if (!ROUTES.has(route) || request.method === 'OPTIONS') return existingWorker.fetch(request, env, executionContext);
       try {
@@ -69,8 +71,28 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
         const parsed = await hooks.readJsonBodyWithLimit(request, 8192);
         if (parsed?.error) throw new PhoneAuthError('INVALID_REQUEST', parsed.error === 'too_large' ? 413 : 400);
         const input = parsed?.value;
-        const identity = identityFactory(env, { rpc: (name, args) => hooks.callIdentityRpc(env, name, args) });
+
         const rpc = (name, args) => hooks.callIdentityRpc(env, name, args);
+        const deny = () => { throw new PhoneAuthError('CONSENT_REQUIRED',428); };
+        const header = /^(web|flutter):(1:1:register|1:1:login|0:0:login)$/.exec(request.headers.get('X-Sunland-Consent') || '');
+        const registration = route.startsWith('unified/') && route !== 'unified/verify' ||
+          (['send-code','verify-code'].includes(route) && (input?.email !== undefined || input?.email_code !== undefined));
+        const login = route.startsWith('unified/') || route === 'verify-code' || (route === 'send-code' && input?.purpose === 'login');
+        if (login && (!header || (registration && header[2] !== '1:1:register'))) deny();
+        const prior = header?.[2] === '0:0:login';
+        const consentProof = () => ({p_platform:header[1],p_privacy:'1',p_transfer:'1',p_proof:'phone:'+input.challenge_id});
+        async function checkConsent(args) {
+          const result = await rpc('sunland_consent',args);
+          if (!result?.ok) throw new PhoneAuthError('IDENTITY_UNAVAILABLE',503);
+          if (result.payload?.privacy !== true || result.payload?.transfer !== true) deny();
+        }
+        // A verified registration and its two events must commit together.
+        const identity = identityFactory(env, {rpc: async (name,args) => {
+          if (!['sunland_phone_register','sunland_phone_register_unified','sunland_phone_register_phone_only'].includes(name))
+            return rpc(name,args);
+          if (!registration) deny();
+          return rpc('sunland_register_with_consent',{p_method:name,p_args:args,...consentProof()});
+        }});
         const respond = value => hooks.json(value, 200, env);
         function signingSecret() {
           const secret = hooks.applicationSigningSecret(env);
@@ -78,6 +100,8 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           return secret;
         }
         async function loginResponse(result, extra) {
+          const action = registration || prior ? 'status' : 'grant';
+          await checkConsent({p_action:action,p_user_id:result.user_id,...(action === 'grant' ? consentProof() : {})});
           const required = env.SESSION_DEVICE_ENABLED === 'true' && env.SESSION_REQUIRE_DEVICE === 'true';
           const v2 = await hooks.startVerifiedApplicationSession?.(request,env,result.user_id,extra);
           if (v2) return v2;
@@ -92,6 +116,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           const state = await hooks.getUserStatus(env, user.id);
           const rejection = hooks.accountStatusRejection(state, operation);
           if (rejection) throw new PhoneAuthError(['ACCOUNT_NOT_ACTIVE', 'ACCOUNT_BANNED'].includes(rejection.error) ? rejection.error : 'IDENTITY_UNAVAILABLE', rejection.status);
+          if (operation !== 'account_delete') await checkConsent({p_user_id:user.id,p_action:'status'});
           return { userId: user.id, sessionHash: await identity.sessionHash(header.slice(7)) };
         }
         const context = auth => ({ ip: ingressIp(request), userId: auth.userId, sessionId: auth.sessionHash, identityStatus: 'active' });
@@ -111,13 +136,13 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           fields(input, [...common, ...(route === 'unified/verify' ? ['code'] : route === 'unified/register-phone' ? [] : ['email']),
             ...(route === 'unified/register' ? ['email_code'] : [])]);
           phone(input.phone); operationId(input.challenge_id); operationId(input.operation_id); proof(input.proof);
-          const context = {ip:ingressIp(request)}, proofHash = await sha256(input.proof);
+          const context = {ip:ingressIp(request),consent:header[0]}, proofHash = await sha256(input.proof);
           const proofInput = {phone:input.phone, challengeId:input.challenge_id, operationId:input.operation_id, proofHash};
           async function issueSession(result) {
             const state = await hooks.getUserStatus(env,result.user_id);
             const rejection = hooks.accountStatusRejection(state);
             if (rejection) throw new PhoneAuthError(['ACCOUNT_NOT_ACTIVE','ACCOUNT_BANNED'].includes(rejection.error) ? rejection.error : 'IDENTITY_UNAVAILABLE',rejection.status);
-            return loginResponse(result,{status:'authenticated',onboarding:result.onboarding,is_new_user:result.is_new_user});
+            return await loginResponse(result,{status:'authenticated',onboarding:result.onboarding,is_new_user:result.is_new_user});
           }
           if (route === 'unified/verify') {
             code(input.code);
@@ -137,7 +162,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             if (env.PHONE_ONLY_REGISTRATION_ENABLED !== 'true') throw new PhoneAuthError('REGISTRATION_DISABLED',403);
             await sms.requireUnifiedPhoneProof(env,{...proofInput,action:'register-phone'},context);
             const result = await identity.login({phone:input.phone,operationId:input.operation_id,phoneOnly:true});
-            return issueSession(result);
+            return await issueSession(result);
           }
           email(input.email);
           if (route === 'unified/email/send') {
@@ -160,7 +185,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           const codeHash = await otpDigest(secret,'code',`${subjectEmail}:${c.payload.request_id}:${bound}`);
           const result = await identity.login({phone:input.phone,email:input.email,operationId:input.operation_id,
             unifiedOtp:{p_subject:subject,p_ip:ip,p_request_id:c.payload.request_id,p_code_hash:codeHash}});
-          return issueSession(result);
+          return await issueSession(result);
         }
 
         if (route === 'send-code') {
@@ -201,6 +226,10 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             const grant = await recent(auth, input.purpose);
             trusted = { ...context(auth), reauthenticatedAt: grant.issued_at };
           } else if (input.reauth_token !== undefined) invalid();
+          if (smsPurpose === 'login') {
+            trusted.consent = header[0];
+            if (prior) trusted.consentLookup = await identity.phoneHash(input.phone);
+          }
           const sent = await sms.sendPhoneCode(env, { phone: input.phone, purpose: smsPurpose, [captchaField]: input[captchaField],
             ...(Object.hasOwn(input, 'challenge_id') ? { challenge_id: input.challenge_id } : {}) }, trusted);
           if (registration) {
@@ -222,12 +251,12 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             const verified = await otp.consume(JSON.stringify([input.email_code, hash, input.challenge_id, input.operation_id]));
             if (verified?.code !== 'OK') throw new PhoneAuthError(verified?.code === 'THROTTLED' ? 'RATE_LIMITED' : 'CODE_INVALID', verified?.code === 'THROTTLED' ? 429 : 400);
           }
-          await sms.checkPhoneCode(env, { phone: input.phone, purpose: 'login', challenge_id: input.challenge_id, code: input.code }, { ip: ingressIp(request) });
+          await sms.checkPhoneCode(env, { phone: input.phone, purpose: 'login', challenge_id: input.challenge_id, code: input.code }, { ip: ingressIp(request), consent:header[0] });
           const result = await identity.login({ phone: input.phone, operationId: input.operation_id, ...(registration ? {email: input.email} : {}) });
           const state = await hooks.getUserStatus(env, result.user_id);
           const rejection = hooks.accountStatusRejection(state);
           if (rejection) throw new PhoneAuthError(['ACCOUNT_NOT_ACTIVE', 'ACCOUNT_BANNED'].includes(rejection.error) ? rejection.error : 'IDENTITY_UNAVAILABLE', rejection.status);
-          return loginResponse(result,{onboarding:result.onboarding,is_new_user:result.is_new_user});
+          return await loginResponse(result,{onboarding:result.onboarding,is_new_user:result.is_new_user});
         }
         if (route === 'status') {
           fields(input, []);

@@ -16,8 +16,18 @@ function harness({phoneEnabled=true,phoneModule='present',unified=false,url='htt
   phoneClients++;if(phoneModule==='broken')throw Error('synthetic');
   return phoneModule==='incomplete'?{}:real.createClient({...opts,captcha:async()=>'mock'});
  }};}
+ w.eval(readFileSync(new URL('../p/js/transfer-consent.js',import.meta.url),'utf8'));
+ w.TransferConsent.prompt=async()=>true;
+ w.sunlandMaintenance=true;
  for(const script of [...w.document.querySelectorAll('script:not([src])')])w.eval(script.textContent);
+ accept(w.document);
  return{dom,w,calls,phoneClients};
+}
+function accept(d) {
+ for (const id of ['agreeCheck','transferCheck']) {
+  const box=d.getElementById(id);
+  if(!box.checked) box.click();
+ }
 }
 const flush=()=>new Promise(r=>setTimeout(r,0));
 for(const phoneModule of ['missing','broken','incomplete'])test(`email login stays usable when phone module is ${phoneModule}`,async t=>{
@@ -119,7 +129,7 @@ test('emergency-disabled phone entry ignores URL overrides and preserves email l
   doc.querySelector('#sendCodeBtn').click();await flush();
   w.__emailCaptchaSuccess();await flush();
   doc.querySelector('#codeInput').value='123456';
-  doc.querySelector('#agreeCheck').click();
+  accept(doc);
   doc.querySelector('#loginBtn').click();await flush();await flush();
   assert.deepEqual(calls.map(({url})=>new URL(url).pathname),['/send-code','/verify-code']);
   assert.equal(w.localStorage.getItem('token'),'mock-jwt');
@@ -186,7 +196,7 @@ test('unified new phone requires verified email and reuses the original SMS proo
   if(url.endsWith('/unified/register'))return Response.json({status:'authenticated',token:'new-jwt',user:{id:'new-account'}});
   throw Error('unexpected endpoint');
  };
- const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
+ h.w.document.getElementById('registrationIntent').click();await flush();accept(h.w.document);const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
  assert.equal(d.querySelector('#phoneRegisterEmailField').hidden,false);
  d.querySelector('#loginBtn').click();await flush();assert.equal(h.calls.filter(c=>c.url.endsWith('/unified/register')).length,0);
  d.querySelector('#phoneRegisterEmail').value='new@example.test';d.querySelector('#unifiedEmailSendBtn').click();await flush();await flush();
@@ -207,7 +217,7 @@ test('unified new phone can register directly without email when the server offe
   if(url.endsWith('/unified/register-phone'))return Response.json({status:'authenticated',token:'new-jwt',user:{id:'phone-account',email:null},is_new_user:true});
   throw Error('unexpected endpoint');
  };
- const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
+ h.w.document.getElementById('registrationIntent').click();await flush();accept(h.w.document);const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
  assert.equal(d.querySelector('#loginBtn').textContent,'直接注册');
  assert.match(d.querySelector('#phoneRegisterEmailField label').textContent,/可选/);
  // A typed but unverified email is never silently dropped.
@@ -229,7 +239,7 @@ test('unified registration keeps requiring email when the server does not offer 
   if(url.endsWith('/unified/verify'))return Response.json({status:'registration_required',expires_in:300,phone_only:false});
   throw Error('unexpected endpoint');
  };
- const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
+ h.w.document.getElementById('registrationIntent').click();await flush();accept(h.w.document);const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
  assert.equal(d.querySelector('#loginBtn').textContent,'完成注册');
  d.querySelector('#loginBtn').click();await flush();
  assert.equal(h.calls.filter(c=>/unified\/register/.test(c.url)).length,0);
@@ -260,7 +270,7 @@ test('unified registration conflict never creates a session or retries SMS',asyn
   if(url.endsWith('/unified/register'))return Response.json({code:'EMAIL_CONFLICT'},{status:409});
   throw Error('unexpected endpoint');
  };
- const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
+ h.w.document.getElementById('registrationIntent').click();await flush();accept(h.w.document);const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
  d.querySelector('#phoneRegisterEmail').value='existing@example.test';d.querySelector('#unifiedEmailSendBtn').click();await flush();await flush();
  d.querySelector('#phoneEmailCode').value='654321';d.querySelector('#loginBtn').click();await flush();await flush();
  assert.equal(h.w.localStorage.getItem('token'),null);assert.match(d.querySelector('#loginMsg').textContent,/邮箱已注册/);
@@ -299,7 +309,7 @@ test('unified lost registration response is retried with the same proof, operati
   if(url.endsWith('/unified/register')){if(lost){lost=false;throw Error('response lost');}return Response.json({status:'authenticated',token:'new-jwt',user:{id:'new-account'}});}
   throw Error('unexpected endpoint');
  };
- const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
+ h.w.document.getElementById('registrationIntent').click();await flush();accept(h.w.document);const d=await startUnifiedPhone(h,t);d.querySelector('#loginBtn').click();await flush();await flush();
  d.querySelector('#phoneRegisterEmail').value='new@example.test';d.querySelector('#unifiedEmailSendBtn').click();await flush();await flush();
  assert.equal(d.querySelector('#unifiedEmailSendBtn').disabled,true);
  d.querySelector('#phoneEmailCode').value='654321';d.querySelector('#loginBtn').click();await flush();await flush();
@@ -347,7 +357,7 @@ test('expired phone send requires waiting and explicit review before local recov
 
 test('registration requires both codes and uses one operation id for both requests',async t=>{
  const h=harness(),d=h.w.document;t.after(()=>h.dom.window.close());
- d.querySelector('#phoneRegisterTab').click();d.querySelector('#phoneInput').value='13800000000';d.querySelector('#phoneRegisterEmail').value='NEW@example.test';
+ d.querySelector('#phoneRegisterTab').click();await flush();accept(d);d.querySelector('#phoneInput').value='13800000000';d.querySelector('#phoneRegisterEmail').value='NEW@example.test';
  d.querySelector('#sendPhoneCodeBtn').click();await flush();assert.equal(h.calls.length,1);
  const sent=h.calls[0].body;assert.equal(sent.purpose,'login');assert.equal(sent.email,'new@example.test');assert.match(sent.operation_id,/^[0-9a-f-]{36}$/);
  d.querySelector('#phoneCodeInput').value='123456';d.querySelector('#agreeCheck').checked=true;d.querySelector('#agreeCheck').dispatchEvent(new h.w.Event('change'));d.querySelector('#loginBtn').click();await flush();assert.equal(h.calls.length,1);
@@ -358,14 +368,14 @@ test('registration requires both codes and uses one operation id for both reques
 test('registration failure consumes the attempt and reload recovery never submits twice',async t=>{
  const h=harness(),d=h.w.document;t.after(()=>h.dom.window.close());let attempts=0;
  h.w.fetch=async(url,init)=>{const body=JSON.parse(init.body);h.calls.push({url,body});if(url.endsWith('/send-code'))return Response.json({success:true,challenge_id:body.challenge_id,expires_in:300,retry_after:60});attempts++;return Response.json({code:'CODE_INVALID'},{status:400});};
- d.querySelector('#phoneRegisterTab').click();d.querySelector('#phoneInput').value='13800000000';d.querySelector('#phoneRegisterEmail').value='new@example.test';d.querySelector('#sendPhoneCodeBtn').click();await flush();
+ d.querySelector('#phoneRegisterTab').click();await flush();accept(d);d.querySelector('#phoneInput').value='13800000000';d.querySelector('#phoneRegisterEmail').value='new@example.test';d.querySelector('#sendPhoneCodeBtn').click();await flush();
  d.querySelector('#phoneCodeInput').value='123456';d.querySelector('#phoneEmailCode').value='654321';d.querySelector('#agreeCheck').checked=true;d.querySelector('#agreeCheck').dispatchEvent(new h.w.Event('change'));d.querySelector('#loginBtn').click();await flush();
  const saved=JSON.parse(h.w.sessionStorage.getItem('sunland.phone.pending.v1'));assert.equal(saved.verificationStarted,true);assert.equal(attempts,1);
  d.querySelector('#phoneInput').dispatchEvent(new h.w.Event('input'));d.querySelector('#phoneCodeInput').value='123456';d.querySelector('#phoneEmailCode').value='654321';d.querySelector('#loginBtn').click();await flush();assert.equal(attempts,1);
 });
 test('registration send failure keeps recovery and never sends again automatically',async t=>{
  const h=harness(),d=h.w.document;t.after(()=>h.dom.window.close());let calls=0;h.w.fetch=async()=>{calls++;throw Error('lost');};
- d.querySelector('#phoneRegisterTab').click();d.querySelector('#phoneInput').value='13800000000';d.querySelector('#phoneRegisterEmail').value='new@example.test';d.querySelector('#sendPhoneCodeBtn').click();await flush();
+ d.querySelector('#phoneRegisterTab').click();await flush();accept(d);d.querySelector('#phoneInput').value='13800000000';d.querySelector('#phoneRegisterEmail').value='new@example.test';d.querySelector('#sendPhoneCodeBtn').click();await flush();
  assert.equal(calls,1);assert.equal(d.querySelector('#sendPhoneCodeBtn').disabled,true);assert.ok(JSON.parse(h.w.sessionStorage.getItem('sunland.phone.pending.v1')).operationId);assert.match(d.querySelector('#loginMsg').textContent,/未知/);
 });
 

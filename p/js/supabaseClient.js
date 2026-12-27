@@ -24,5 +24,19 @@ export const supabaseData = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY,
   accessToken: () => globalThis.SunlandDatabaseToken?.get() ?? null
 })
 
+// Close only AI clients. The separate OAuth session must not be signed out.
+function closeOnWithdrawal(client) {
+  const signal = globalThis.TransferConsent?.signal
+  if (!signal) return client
+  if (signal.aborted) throw new DOMException('Consent required', 'AbortError')
+  const ref = typeof WeakRef === 'function' ? new WeakRef(client) : { deref: () => client }
+  signal.addEventListener('abort', () => {
+    const active = ref.deref()
+    if (active) active.realtime.disconnect()
+  }, { once: true })
+  return client
+}
+closeOnWithdrawal(supabaseData)
+
 export const createDataClient = accessToken =>
-  createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { accessToken })
+  closeOnWithdrawal(createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { accessToken }))

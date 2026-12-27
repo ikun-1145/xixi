@@ -47,7 +47,7 @@ export async function buildStandalonePhoneWorker({workerRoot=process.env.SUNLAND
   const normalized = (await esbuild.transform(baseline,{loader:'js',format:'esm',minifyWhitespace:true,legalComments:'none',target:'es2022'})).code;
   if (sha(normalized)!=='73217b53fa4f0424ee31634000ebbc74e046cb41408290fa8ce7897ab592d645') throw Error('Production baseline drift');
   for (const name of Object.keys(files)) delete files[name];
-  const built = await esbuild.build({...options,entryPoints:[resolve(project,'workers/phone-auth/standalone-entry.js')],external:['cloudflare:workers'],plugins:[plugin(true)]});
+  const built = await esbuild.build({...options,entryPoints:[resolve(project,'workers/phone-auth/standalone-entry.js')],minifyWhitespace:true,external:['cloudflare:workers'],plugins:[plugin(true)]});
   const code = built.outputFiles[0].text;
   for (const forbidden of ['OTP_MAINTENANCE','CODE_STORE','api.deepseek.com']) if (code.includes(forbidden)) throw Error('Unrelated authentication or AI dependency in standalone bundle');
   return {code,baseline,manifest:{worker:'phone-auth',baselineCommit:ref,baselineNormalizedSha256:sha(normalized),

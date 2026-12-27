@@ -150,12 +150,36 @@ test('unknown sends and pending verification have clear translations without ret
 
 test('only known pre-reservation denials clear recovery; ambiguous failures remain blocked',async t=>{
  for(const code of ['IDENTITY_DISABLED','CAPTCHA_FAILED','CANARY_DENIED','RELEASE_CONFIG','BUDGET_EXCEEDED','RATE_LIMITED']){
-  const h=harness({fetchImpl:async()=>Response.json({code},{status:503})});t.after(()=>h.dom.window.close());
-  await assert.rejects(h.client.send('13800000000','login'),{code});assert.equal(h.client.recovery('login'),null);
+  const throttle=['BUDGET_EXCEEDED','RATE_LIMITED'].includes(code);
+  const h=harness({fetchImpl:async()=>Response.json({code},{status:throttle?429:503})});t.after(()=>h.dom.window.close());
+  await assert.rejects(h.client.send('13800000000','login'),{code:throttle?'RATE_LIMITED':code});assert.equal(h.client.recovery('login'),null);
+  if(throttle) assert.ok(h.api.cooldown('13800000000')>0);
  }
  for(const code of ['PROVIDER_UNAVAILABLE','UPSTREAM_TIMEOUT','SERVICE_UNAVAILABLE','INVALID_REQUEST']){
   const h=harness({fetchImpl:async()=>Response.json({code},{status:503})});t.after(()=>h.dom.window.close());
   await assert.rejects(h.client.send('13800000000','login'),{code:'SEND_UNCERTAIN'});assert.ok(h.client.recovery('login'));
+ }
+});
+
+test('only confirmed SMS admission throttles clear recovery and apply a local cooldown',async t=>{
+ for(const [code,status,registration,blocked] of [
+  ['RATE_LIMITED',429,null,false],['BUDGET_EXCEEDED',429,null,false],['CANARY_LIMITED',429,null,false],
+  ['PROVIDER_RATE_LIMITED',429,null,true],['RATE_LIMITED',503,null,true],
+  ['RATE_LIMITED',429,{email:'fixture@example.test',operation_id:'123e4567-e89b-42d3-a456-426614174000'},true],
+  [null,429,null,true],
+ ]){
+  let requests=0;
+  const h=harness({fetchImpl:async()=>{
+   requests++;
+   return code ? Response.json({code},{status}) : new Response('<html>Too Many Requests</html>',{status,headers:{'Retry-After':'60'}});
+  }});t.after(()=>h.dom.window.close());
+  const expected=blocked?'SEND_UNCERTAIN':'RATE_LIMITED';
+  await assert.rejects(h.client.send('13800000000','login',undefined,registration),{code:expected});
+  assert.equal(Boolean(h.client.recovery('login')),blocked);
+  const seconds=h.api.cooldown('13800000000');
+  assert.ok(blocked ? seconds===0 : seconds>0&&seconds<=60);
+  await assert.rejects(h.client.send('13800000000','login'),{code:expected});
+  assert.equal(requests,1);
  }
 });
 
@@ -189,4 +213,15 @@ test('default phone captcha opens the existing GeeTest widget without Turnstile'
   } });
   await client.send('13800000000', 'login');
   assert.equal(calls, 1);
+});
+
+test('confirmed provider refusal keeps the ten-minute cooldown without resending',async t=>{
+ let requests=0;
+ const h=harness({fetchImpl:async()=>{requests++;return Response.json({success:false,code:'PROVIDER_RATE_LIMITED'},{status:429});}});
+ t.after(()=>h.dom.window.close());
+ await assert.rejects(h.client.send('13800000000','login'),{code:'PROVIDER_RATE_LIMITED'});
+ assert.equal(h.client.recovery('login'),null);
+ assert.ok(h.api.cooldown('13800000000')>590);
+ await assert.rejects(h.client.send('13800000000','login'),{code:'RATE_LIMITED'});
+ assert.equal(requests,1);
 });

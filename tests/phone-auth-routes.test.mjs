@@ -25,7 +25,7 @@ function fixture(options = {}) {
     accountStatusRejection: (state, operation) => !state ? { error: 'User status unavailable', status: 503 } : state.identityStatus !== 'active' ? { error: 'ACCOUNT_NOT_ACTIVE', status: 403 } : state.isBanned && operation !== 'account_delete' ? { error: 'ACCOUNT_BANNED', status: 403 } : null,
     applicationSigningSecret: () => Object.hasOwn(options, 'signingSecret') ? options.signingSecret : 'existing-signing-secret',
     signJWT: async (...args) => { calls.push(['sign', ...args]); return 'existing-signed-token'; },
-    callIdentityRpc: async (...args) => { calls.push(['rpc', ...args]); return { ok: true, payload: { code: 'OK' } }; },
+    callIdentityRpc: async (...args) => { if (args[1] === 'sunland_consent') return {ok:true,payload:{privacy:true,transfer:!options.withdrawn}}; calls.push(['rpc', ...args]); return { ok: true, payload: { code: 'OK' } }; },
     readJsonBodyWithLimit: async (request, max) => { const text = await request.text(); if (Buffer.byteLength(text) > max) return { error: 'too_large' }; try { return { value: JSON.parse(text) }; } catch { return { error: 'bad_json' }; } },
     json: (data, status = 200) => Response.json(data, { status, headers: { 'Access-Control-Allow-Origin': 'https://sunland.dev' } }),
     createEmailOtp: input => { calls.push(['otp', input]); return { consume: async code => { calls.push(['consume', code]); if (options.otpThrows) throw new Error('secret failure'); return { code: options.otpCode || 'OK' }; } }; },
@@ -40,7 +40,7 @@ function fixture(options = {}) {
   const worker = createPhoneAuthWorker(original, hooks, { identityFactory: () => identity, sms, loginOnly: options.loginOnly || false });
   const env = { PHONE_IDENTITY_ENABLED: 'true', test: true };
   const invoke = async (path, body = {}, opts = {}) => {
-    const response = await worker.fetch(new Request(`https://api.sunland.dev${path}`, { method: opts.method || 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer raw-existing-jwt', 'CF-Connecting-IP': '192.0.2.1', ...opts.headers }, body: JSON.stringify(body) }), env, {});
+    const response = await worker.fetch(new Request(`https://api.sunland.dev${path}`, { method: opts.method || 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer raw-existing-jwt', 'CF-Connecting-IP': '192.0.2.1', 'X-Sunland-Consent':'web:1:1:login', ...opts.headers }, body: JSON.stringify(body) }), env, {});
     return { response, data: await response.json() };
   };
   return { worker, env, calls, invoke, current, scheduled };
@@ -63,7 +63,7 @@ test('login send is anonymous and forwards only Phase1 fields with ingress IP', 
   const { invoke, calls } = fixture({ unauthorized: true });
   const { data } = await invoke('/v1/phone/send-code', { phone: PHONE, purpose: 'login', turnstile_token: 'captcha' });
   assert.equal(data.success, true);
-  assert.deepEqual(calls.find(x => x[0] === 'send').slice(2), [{ phone: PHONE, purpose: 'login', turnstile_token: 'captcha' }, { ip: '192.0.2.1' }]);
+  assert.deepEqual(calls.find(x => x[0] === 'send').slice(2), [{ phone: PHONE, purpose: 'login', turnstile_token: 'captcha' }, { ip: '192.0.2.1', consent:'web:1:1:login' }]);
   assert.equal(calls.some(x => x[0] === 'session'), false);
 });
 
@@ -324,4 +324,34 @@ test('canonical 32-byte proofs accept every valid final base64url character', as
   }
   assert.equal(endings.size, 16);
   assert.equal(calls.filter(x => x[0] === 'mutate').length, 16);
+});
+
+test('no declaration, stale versions, or login intent cannot create a phone account', async () => {
+  for (const value of ['', 'web:1:0:register','flutter:0:1:register','web:2:1:register','web:1:1:login','web:0:0:login']) {
+    const {invoke,calls} = fixture();
+    for (const route of ['unified/register','unified/register-phone','unified/email/send','verify-code']) {
+      const {response,data} = await invoke('/v1/phone/'+route,{email:'registration@example.test'}, {headers:{'X-Sunland-Consent':value}});
+      assert.equal(response.status,428);
+      assert.equal(data.code,'CONSENT_REQUIRED');
+    }
+    assert.deepEqual(calls,[]);
+  }
+});
+test('prior login cannot issue a session after withdrawal', async () => {
+  const {invoke,calls} = fixture({withdrawn:true});
+  const result = await invoke('/v1/phone/verify-code',{...checkBody(),operation_id:UUID},{headers:{'X-Sunland-Consent':'flutter:0:0:login'}});
+  assert.equal(result.response.status,428);
+  assert.equal(calls.some(([action])=>action==='sign'),false);
+});
+
+test('2.2.0+55 cannot silently create a phone account or send SMS without a declaration',async()=>{
+  const {worker,env,calls}=fixture({unauthorized:true});
+  for (const route of ['send-code','verify-code','unified/verify','unified/register-phone']) {
+    const response=await worker.fetch(new Request('https://local.invalid/v1/phone/'+route,{
+      method:'POST',headers:{'Content-Type':'application/json','X-Sunland-Ios-Build':'55'},
+      body:JSON.stringify({phone:PHONE,purpose:'login',challenge_id:UUID})
+    }),env,{});
+    assert.equal(response.status,428);
+  }
+  assert.deepEqual(calls,[]);
 });

@@ -9,7 +9,14 @@ import { PhoneAuthError } from './errors.js';
 import { turnstileProbe } from './turnstile-probe.js';
 import { createEmailOtp } from 'sunland-phone-email-otp';
 import { sendPhoneReauthEmail } from './email-reauth.js';
-export { PhoneAuthCoordinator } from './coordinator.js';
+import { PhoneAuthCoordinator as Coordinator } from './coordinator.js';
+export class PhoneAuthCoordinator extends Coordinator {
+  async hasPriorConsent(hash) {
+    const result = await callIdentityRpc(this.env,'sunland_phone_has_consent',{p_phone_hash:hash});
+    if (!result?.ok) throw new PhoneAuthError('IDENTITY_UNAVAILABLE',503);
+    return result.payload === true;
+  }
+}
 export class AdminPhoneLookup extends WorkerEntrypoint {
   async fetch() { return new Response(null, { status: 404 }); }
 

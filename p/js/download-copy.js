@@ -1,5 +1,8 @@
 (function (global) {
   const rows = [
+    ["新增登录设备管理，可查看并移除已登记的设备。", "View and remove registered devices in sign-in settings.", "ログイン端末の管理で、登録済みの端末を確認、削除できるようになりました。", "新增登入裝置管理，可檢視並移除已登記的裝置。", "로그인 기기 관리에서 등록된 기기를 확인하고 삭제할 수 있습니다.", "Consulta y elimina dispositivos registrados en la gestión de inicio de sesión."],
+    ["优化登录与会话续期，改善设置页资料同步。", "Improved sign-in, session renewal and profile syncing in Settings.", "ログインとセッションの更新、設定画面でのプロフィール同期を改善しました。", "最佳化登入與工作階段續期，改善設定頁資料同步。", "로그인, 세션 갱신 및 설정의 프로필 동기화를 개선했습니다.", "Mejoras en el inicio de sesión, la renovación de sesiones y la sincronización del perfil en Ajustes."],
+    ["修复部分聊天失败后免费额度结算异常。", "Fixed incorrect free quota accounting after some failed chats.", "一部のチャット失敗時に無料枠が正しく計算されない問題を修正しました。", "修復部分聊天失敗後免費額度結算異常。", "일부 채팅 실패 후 무료 한도 정산 오류를 수정했습니다.", "Se corrigió el cálculo de la cuota gratuita tras algunos fallos del chat."],
     ["跳到主要内容", "Skip to main content", "メインコンテンツへ移動", "跳到主要內容", "본문으로 건너뛰기", "Saltar al contenido principal"],
     ["霜蓝 AI", "Sunland AI", "Sunland AI", "霜藍 AI", "Sunland AI", "Sunland AI"],
     ["菜单", "Menu", "メニュー", "選單", "메뉴", "Menú"],

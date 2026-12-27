@@ -135,7 +135,11 @@ function runtime(remote, local = storage({ token: 'app-user' }), tab = storage()
     requestCoordinator: { activeForConversation: () => false },
     updateRequestUiState: () => {},
     chatInner: { hasChildNodes: () => false, replaceChildren: () => {} },
-    renderChatList: () => {}, loadChat: () => {},
+    renderChatList: () => {}, loadChat: id => {
+      if (!context.conversations.some(record => record.id === id)) return false;
+      context.currentId = id;
+      return true;
+    },
     showToast: value => toasts.push(value), alert: value => toasts.push(value),
   });
   vm.runInContext(syncSource, context);

@@ -201,7 +201,7 @@ async function sendEmailCode(email, sendBtn, statusEl) {
     sendBtn.textContent = "发送中...";
     const res = await fetch(SEND_CODE_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Sunland-Consent": "web:0:0:login" },
       body: JSON.stringify({ email, token: captchaToken }),
     });
     const data = await res.json().catch(() => ({}));

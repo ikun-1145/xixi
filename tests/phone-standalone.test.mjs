@@ -1,3 +1,4 @@
+import {installConsent,consentRpc,migration} from './phone-review-fixture.mjs';
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -11,7 +12,7 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
   const built = await buildStandalonePhoneWorker();
   const dir = await mkdtemp(join(tmpdir(), 'sunland-standalone-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  await writeFile(join(dir, 'phone.mjs'), built.code); await writeFile(join(dir, 'ai.mjs'), built.baseline);
+  await writeFile(join(dir, 'phone.mjs'), built.code.replace(/import\{WorkerEntrypoint\}from"cloudflare:workers";/, 'class WorkerEntrypoint {}')); await writeFile(join(dir, 'ai.mjs'), built.baseline);
   const phone = await import(pathToFileURL(join(dir, 'phone.mjs'))), ai = (await import(pathToFileURL(join(dir, 'ai.mjs')))).default;
   assert.ok(built.code.length < built.baseline.length * 0.36, 'the phone bundle must exclude the bulk of the AI baseline');
   for (const marker of ['CODE_STORE', 'OTP_MAINTENANCE', 'api.deepseek.com']) assert.ok(!built.code.includes(marker));
@@ -30,8 +31,9 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
   for (const file of ['20261115003339_phone_registration_verified_email.sql', '20261119140108_phone_only_registration.sql']) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'));
   }
-  await db.exec(await readFile(new URL('../../../sunland_ai_app/supabase/migrations/20261021010000_atomic_email_otp.sql', import.meta.url), 'utf8'));
+  await db.exec(await migration('20261021010000_atomic_email_otp.sql'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261208114908_phone_bind_verified_email.sql', import.meta.url), 'utf8'));
+  await installConsent(db);
   const secret = 'synthetic-existing-ai-signing-secret';
   let now = Date.now(), captchaAction = 'phone_login', smsCalls = 0, unexpected = 0, mailedCode;
   const smsTemplates = new Map(), codeFor = new Map();
@@ -67,6 +69,7 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
     if (url.hostname === 'api.resend.com') { mailedCode = (body.html ?? body.text).match(/\b[0-9]{6}\b/)[0]; return Response.json({ id: 'synthetic' }); }
     if (url.hostname === 'api.deepseek.com') return new Response('data: {"choices":[{"delta":{"content":"synthetic reply"}}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
     if (url.hostname === 'database.test.invalid') {
+      const result=await consentRpc(db,url,body); if(result) return result;
       if (url.pathname.endsWith('/rpc/sunland_phone_identity')) return Response.json((await db.query('select sunland_phone_identity($1,$2::jsonb) value', [body.p_action, JSON.stringify(body.p_data)])).rows[0].value);
       if (url.pathname.endsWith('/rpc/sunland_phone_register_phone_only')) return Response.json((await db.query('select sunland_phone_register_phone_only($1::jsonb) value', [JSON.stringify(body.p_data)])).rows[0].value);
       if (url.pathname.endsWith('/rpc/sunland_phone_bind_verified_email')) {
@@ -100,7 +103,7 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
   } };
   const coordinator = new phone.PhoneAuthCoordinator({ storage }, env, { now: () => now });
   env.PHONE_AUTH_COORDINATOR = { getByName() { return { fetch: r => coordinator.fetch(r) }; } };
-  const invoke = async (worker, environment, path, body = {}, token, ip = '192.0.2.1') => worker.fetch(new Request('https://api.sunland.dev' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) }), environment, { waitUntil: p => p.catch(() => {}) });
+  const invoke = async (worker, environment, path, body = {}, token, ip = '192.0.2.1') => worker.fetch(new Request('https://api.sunland.dev' + path, { method: 'POST', headers: { 'X-Sunland-Consent':'web:1:1:register','Content-Type': 'application/json', 'CF-Connecting-IP': ip, ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) }), environment, { waitUntil: p => p.catch(() => {}) });
   let token, user, emailToken;
   await t.test('separate Worker cannot serve email/AI or disabled account-linking; admin initializes once', async () => {
     for (const path of ['/send-code', '/verify-code', '/', '/v1/phone/reauth/email', '/v1/phone/bind', '/v1/phone/change', '/v1/phone/unbind']) assert.ok((await invoke(phone.default, env, path)).status >= 400);
@@ -176,6 +179,8 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
     };
     const proof = await managed('reauth','bind-email');
     assert.equal((await request('reauth/phone',{...proof,action:'delete'})).body.code,'CHALLENGE_INVALID');
+    assert.equal((await request('reauth/phone',proof,emailToken)).body.code,'CONSENT_REQUIRED');
+    await db.query("select sunland_consent('existing-email','grant','web','1','1',$1)", ['settings:'+crypto.randomUUID()]);
     assert.equal((await request('reauth/phone',proof,emailToken)).body.code,'REAUTH_INVALID');
     const recent = await request('reauth/phone',proof);
     assert.equal(recent.status, 200);
