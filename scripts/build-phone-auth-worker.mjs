@@ -11,7 +11,7 @@ const helpers = ['getUserFromRequest','getUserStatus','accountStatusRejection','
 export async function buildStandalonePhoneWorker({workerRoot=process.env.SUNLAND_AUTH_WORKER_ROOT || resolve(project,'../../sunland_ai_app/worker'),
   sourceRef=process.env.SUNLAND_AUTH_WORKER_SESSION_REF, localSessionReview=false}={}) {
   workerRoot = resolve(workerRoot);
-  if (!localSessionReview) sourceRef ??= '95c089ba277e849e60d7b7c8a6fd33230ba0c0bb';
+  if (!localSessionReview) sourceRef ??= '9b8503645e021662fb1ae853bdac210363c603c8';
   const esbuild = createRequire(resolve(workerRoot,'package.json'))('esbuild');
   if (sourceRef && !/^[a-f0-9]{40}$/.test(sourceRef)) throw Error('Session authority requires a full Git commit');
   if (sourceRef && localSessionReview) throw Error('Choose a Git commit or local review');
