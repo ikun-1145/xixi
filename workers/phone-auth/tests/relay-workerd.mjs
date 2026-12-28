@@ -14,7 +14,7 @@ const { Miniflare, Log, LogLevel, convertV4MiniflareOptions } = require('minifla
 const { code: builtScript } = await buildStandalonePhoneWorker();
 // Inject only the coordinator clock in the isolated bundle so UTC+8 midnight
 // can be exercised without waiting until tomorrow; never used in production.
-const script = builtScript.replace('constructor(state, env, { now = Date.now, fetchImpl',
+const script = builtScript.replace('constructor(state,env,{now=Date.now,fetchImpl',
   'constructor(state, env, { now = () => Number(env.PHONE_TEST_NOW), fetchImpl');
 assert.notEqual(script, builtScript);
 const root = await mkdtemp(join(tmpdir(), 'phone-relay-workerd-'));

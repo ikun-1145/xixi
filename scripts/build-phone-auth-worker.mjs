@@ -11,7 +11,7 @@ const helpers = ['getUserFromRequest','getUserStatus','accountStatusRejection','
 export async function buildStandalonePhoneWorker({workerRoot=process.env.SUNLAND_AUTH_WORKER_ROOT || resolve(project,'../../sunland_ai_app/worker'),
   sourceRef=process.env.SUNLAND_AUTH_WORKER_SESSION_REF, localSessionReview=false}={}) {
   workerRoot = resolve(workerRoot);
-  if (!localSessionReview) sourceRef ??= 'd280aafc5c966c4c3a459571d24803287ca991e8';
+  if (!localSessionReview) sourceRef ??= '9b8503645e021662fb1ae853bdac210363c603c8';
   const esbuild = createRequire(resolve(workerRoot,'package.json'))('esbuild');
   if (sourceRef && !/^[a-f0-9]{40}$/.test(sourceRef)) throw Error('Session authority requires a full Git commit');
   if (sourceRef && localSessionReview) throw Error('Choose a Git commit or local review');
@@ -47,8 +47,11 @@ export async function buildStandalonePhoneWorker({workerRoot=process.env.SUNLAND
   const normalized = (await esbuild.transform(baseline,{loader:'js',format:'esm',minifyWhitespace:true,legalComments:'none',target:'es2022'})).code;
   if (sha(normalized)!=='73217b53fa4f0424ee31634000ebbc74e046cb41408290fa8ce7897ab592d645') throw Error('Production baseline drift');
   for (const name of Object.keys(files)) delete files[name];
-  const built = await esbuild.build({...options,entryPoints:[resolve(project,'workers/phone-auth/standalone-entry.js')],external:['cloudflare:workers'],plugins:[plugin(true)]});
+  const built = await esbuild.build({...options,minifyWhitespace:true,entryPoints:[resolve(project,'workers/phone-auth/standalone-entry.js')],external:['cloudflare:workers'],plugins:[plugin(true)]});
   const code = built.outputFiles[0].text;
+  if (!files['src/login-alert.js'] || !code.includes('sunland_login_alert') || !code.includes('login-alert-ip') || !code.includes('LOGIN_ALERT_RETRIES') || !code.includes('sessionEmail')) {
+    throw Error('Selected session helpers lack the device login alert contract');
+  }
   for (const forbidden of ['OTP_MAINTENANCE','CODE_STORE','api.deepseek.com']) if (code.includes(forbidden)) throw Error('Unrelated authentication or AI dependency in standalone bundle');
   return {code,baseline,manifest:{worker:'phone-auth',baselineCommit:ref,baselineNormalizedSha256:sha(normalized),
     ...(sourceRef || localSessionReview ? {helperCommit:sourceRef ?? null,localSessionReview} : {}),

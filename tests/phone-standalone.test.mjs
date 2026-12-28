@@ -1,6 +1,8 @@
+import { registerHooks, createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { realpath, readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,7 +14,30 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
   const dir = await mkdtemp(join(tmpdir(), 'sunland-standalone-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, 'phone.mjs'), built.code); await writeFile(join(dir, 'ai.mjs'), built.baseline);
-  const phone = await import(pathToFileURL(join(dir, 'phone.mjs'))), ai = (await import(pathToFileURL(join(dir, 'ai.mjs')))).default;
+  // Load the unmodified bundle with the real runtime before Node fixture tests.
+  const root = process.env.SUNLAND_AUTH_WORKER_ROOT || resolve(import.meta.dirname, '../../sunland_ai_app/worker');
+  const { Miniflare, convertV4MiniflareOptions } = createRequire(resolve(root, 'package.json'))('miniflare');
+  const runtime = new Miniflare(convertV4MiniflareOptions({ modules: true, script: built.code, cf: false,
+    compatibilityDate: '2026-03-21', host: '127.0.0.1', port: 0,
+    outboundService: () => { throw Error('Unexpected outbound request'); } }));
+  try {
+    await runtime.ready;
+    const response = await runtime.dispatchFetch('https://api.sunland.dev/v1/phone/status', {method:'POST', body:'{}'});
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, 'IDENTITY_DISABLED');
+  } finally { await runtime.dispose(); }
+
+  // The Node-only in-memory fixture never invokes the admin RPC entrypoint.
+  // Reject any attempt to instantiate it. Scope resolution to this bundle alone.
+  const entry = pathToFileURL(await realpath(join(dir, "phone.mjs"))).href;
+  const hook = registerHooks({resolve(specifier, context, next) {
+    if (context.parentURL !== entry || specifier !== 'cloudflare:workers') return next(specifier, context);
+    return {shortCircuit:true, url:'data:text/javascript,' + encodeURIComponent(
+      'export class WorkerEntrypoint { constructor(){ throw Error("Admin RPC requires workerd") } }')};
+  }});
+  let phone;
+  try { phone = await import(entry); } finally { hook.deregister(); }
+  const ai = (await import(pathToFileURL(join(dir, 'ai.mjs')))).default;
   assert.ok(built.code.length < built.baseline.length * 0.36, 'the phone bundle must exclude the bulk of the AI baseline');
   for (const marker of ['CODE_STORE', 'OTP_MAINTENANCE', 'api.deepseek.com']) assert.ok(!built.code.includes(marker));
   assert.equal(phone.default.scheduled, undefined);
@@ -30,7 +55,7 @@ test('standalone phone Worker interoperates with unchanged production KV/AI base
   for (const file of ['20261115003339_phone_registration_verified_email.sql', '20261119140108_phone_only_registration.sql']) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'));
   }
-  await db.exec(await readFile(new URL('../../../sunland_ai_app/supabase/migrations/20261021010000_atomic_email_otp.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(resolve(root,'../supabase/migrations/20261021010000_atomic_email_otp.sql'), 'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261208114908_phone_bind_verified_email.sql', import.meta.url), 'utf8'));
   const secret = 'synthetic-existing-ai-signing-secret';
   let now = Date.now(), captchaAction = 'phone_login', smsCalls = 0, unexpected = 0, mailedCode;

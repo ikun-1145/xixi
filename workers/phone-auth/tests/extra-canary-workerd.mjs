@@ -18,7 +18,9 @@ const previousScript=await readFile(previous,'utf8');
 assert.equal(createHash('sha256').update(previousScript).digest('hex'),'146cc497852b7b585562e2088bd591db2a7be0e9e266c2abdd26d1934694b531');
 const {code:nextScript}=await buildStandalonePhoneWorker();
 const clocked=script=>{
-  const before='this.storage = state.storage;\n    this.env = env;\n    this.now = now;';
+  const before=script===previousScript
+    ? 'this.storage = state.storage;\n    this.env = env;\n    this.now = now;'
+    : 'this.storage=state.storage;this.env=env;this.now=now;';
   assert.equal(script.split(before).length,2);
   return script.replace(before,'this.storage = state.storage;\n    this.env = env;\n    this.now = () => Number(env.TEST_CLOCK);');
 };

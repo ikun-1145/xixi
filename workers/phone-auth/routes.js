@@ -71,6 +71,18 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
         const input = parsed?.value;
         const identity = identityFactory(env, { rpc: (name, args) => hooks.callIdentityRpc(env, name, args) });
         const rpc = (name, args) => hooks.callIdentityRpc(env, name, args);
+        function sendVerification(options) {
+          if (env.LOGIN_ALERTS_ENABLED !== 'true' || !hooks.observeOtp) return hooks.sendPhoneReauthEmail(options);
+          return hooks.sendPhoneReauthEmail({...options,fetchImpl:async (url,init)=>{
+            let response;
+            try {
+              response = await fetch(url,init);
+              return response;
+            } finally {
+              hooks.observeOtp(executionContext,env,rpc,response);
+            }
+          }});
+        }
         const respond = value => hooks.json(value, 200, env);
         function signingSecret() {
           const secret = hooks.applicationSigningSecret(env);
@@ -79,11 +91,18 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
         }
         async function loginResponse(result, extra) {
           const required = env.SESSION_DEVICE_ENABLED === 'true' && env.SESSION_REQUIRE_DEVICE === 'true';
-          const v2 = await hooks.startVerifiedApplicationSession?.(request,env,result.user_id,extra);
+          let alertKey;
+          if (env.LOGIN_ALERTS_ENABLED === 'true') {
+            try { alertKey = validatePhoneEmailConfig(env); } catch { alertKey = null; }
+          }
+          const verified = route === 'unified/register' || route === 'verify-code' ? input.email : undefined;
+          const v2 = await hooks.startVerifiedApplicationSession?.(request,env,result.user_id,extra,executionContext,verified,alertKey);
           if (v2) return v2;
           if (required) throw new PhoneAuthError('IDENTITY_UNAVAILABLE',503);
           const user = {id:result.user_id,email:result.email};
-          return respond({...extra,token:await hooks.signJWT(user,signingSecret()),user});
+          const token = await hooks.signJWT(user,signingSecret());
+          if (verified) hooks.recordVerifiedMailbox?.(request,env,executionContext,result.user_id,verified);
+          return respond({...extra,token,user});
         }
         async function authenticated(operation = 'protected') {
           const user = await hooks.getUserFromRequest(request, env);
@@ -146,7 +165,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             await sms.requireUnifiedPhoneProof(env,{...proofInput,action:'send-email',emailHash:await sha256(input.email)},context);
             const otp = hooks.createEmailOtp({secret:signingSecret(),email:`phone-register:v1\0${input.email}`,ip:context.ip,rpc});
             const hash = await identity.phoneHash(input.phone);
-            return respond(await hooks.sendPhoneReauthEmail({env,email:input.email,otp,bindCode:value=>JSON.stringify([value,hash,input.challenge_id,input.operation_id])}));
+            return respond(await sendVerification({env,email:input.email,otp,bindCode:value=>JSON.stringify([value,hash,input.challenge_id,input.operation_id])}));
           }
           code(input.email_code);
           await sms.requireUnifiedPhoneProof(env,{...proofInput,action:'verify',emailHash:await sha256(input.email)},context);
@@ -204,7 +223,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           const sent = await sms.sendPhoneCode(env, { phone: input.phone, purpose: smsPurpose, [captchaField]: input[captchaField],
             ...(Object.hasOwn(input, 'challenge_id') ? { challenge_id: input.challenge_id } : {}) }, trusted);
           if (registration) {
-            await hooks.sendPhoneReauthEmail({ env, email: input.email, otp: registrationOtp, bindCode: value => JSON.stringify([value, registrationPhoneHash, input.challenge_id, input.operation_id]) });
+            await sendVerification({ env, email: input.email, otp: registrationOtp, bindCode: value => JSON.stringify([value, registrationPhoneHash, input.challenge_id, input.operation_id]) });
           }
           return respond(sent);
         }
@@ -247,7 +266,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           if (typeof current.email !== 'string' || !/^\S+@\S+\.\S+$/.test(current.email.trim()) || current.email.trim().length > 254) throw new PhoneAuthError('ALTERNATIVE_LOGIN_REQUIRED', 403);
           const email = current.email.trim().toLowerCase();
           const otp = hooks.createEmailOtp({ secret: signingSecret(), email: `phone-reauth:v1\0${email}`, ip: ingressIp(request), rpc });
-          return respond(await hooks.sendPhoneReauthEmail({ env, email, otp, bindCode: value => JSON.stringify([value, auth.userId, auth.sessionHash, input.action]) }));
+          return respond(await sendVerification({ env, email, otp, bindCode: value => JSON.stringify([value, auth.userId, auth.sessionHash, input.action]) }));
         }
         if (route === 'reauth/email' || route === 'reauth/phone') {
           const email = route === 'reauth/email';
@@ -272,6 +291,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             await sms.checkPhoneCode(env, { phone: input.phone, purpose: reauthPurpose(input.action), challenge_id: input.challenge_id, code: input.code }, { ...context(auth), reauthentication: true });
           }
           const grant = await identity.issueGrant({ ...auth, purpose: input.action, method: email ? 'email' : 'phone', subject });
+          if (email) hooks.recordVerifiedMailbox?.(request,env,executionContext,auth.userId,subject);
           return respond({ reauth_token: grant.reauth_token, expires_in: grant.expires_in });
         }
         if (route === 'bind-email/send' || route === 'bind-email') {
@@ -290,7 +310,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
             const current = await identity.status(auth.userId);
             if (current.email !== null) throw new PhoneAuthError('EMAIL_ALREADY_BOUND',409);
             const otp = hooks.createEmailOtp({secret,email:subjectEmail,ip:sourceIp,rpc});
-            return respond(await hooks.sendPhoneReauthEmail({env,email:input.email,otp,bindCode:bound}));
+            return respond(await sendVerification({env,email:input.email,otp,bindCode:bound}));
           }
           code(input.code); operationId(input.operation_id);
           const subject = await otpDigest(secret,'mail',subjectEmail), ip = await otpDigest(secret,'ip',sourceIp);
@@ -301,6 +321,7 @@ export function createPhoneAuthWorker(existingWorker, hooks, {
           const hash = await otpDigest(secret,'code',`${subjectEmail}:${c.payload.request_id}:${bound(input.code)}`);
           await identity.bindEmail({...auth,reauthToken:input.reauth_token,email:input.email,code:input.code,operationId:input.operation_id,
             otp:{p_subject:subject,p_ip:ip,p_request_id:c.payload.request_id,p_code_hash:hash}});
+          hooks.recordVerifiedMailbox?.(request,env,executionContext,auth.userId,input.email);
           return respond({ok:true});
         }
         if (route === 'bind' || route === 'change') {

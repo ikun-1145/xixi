@@ -47,6 +47,11 @@
     } catch { return null; }
   }
 
+  function loginLanguage() {
+    const preferred = global.SiteI18n?.getLanguage?.() || global.localStorage.getItem('lang') || global.document?.documentElement.lang;
+    return /^(zh|en|ja)\b/i.exec(preferred || '')?.[1].toLowerCase() || 'zh';
+  }
+
   async function loginOptions(fetchImpl = fetchDefault) {
     if (!global.navigator?.locks || !global.crypto?.randomUUID || !global.crypto?.subtle) return {};
     const features = await capabilities(fetchImpl);
@@ -59,6 +64,7 @@
         global.localStorage.setItem(installationKey, installation);
       }
       headers['X-Sunland-Device'] = installation;
+      headers['Accept-Language'] = loginLanguage();
     }
     return { credentials: 'include', redirect: 'error', headers };
   }
@@ -68,6 +74,7 @@
     return fetchImpl(`${api}/v1/session/${path}`, {
       method: 'POST', credentials, redirect: 'error', cache: 'no-store', signal,
       headers: { 'Content-Type': 'application/json', 'X-Sunland-Session': 'web-v1',
+        ...(body.action === 'complete' ? { 'Accept-Language': loginLanguage() } : {}),
         ...(uuid.test(installation ?? '') ? { 'X-Sunland-Device': installation } : {}), ...headers },
       body: JSON.stringify(body),
     });
