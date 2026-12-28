@@ -9,6 +9,7 @@
   "keep_vars": true,
   "routes": [{ "pattern": "api.sunland.dev/v1/phone/*", "zone_name": "sunland.dev" }],
   "triggers": { "crons": [] },
+  "services": [{ "binding": "LOGIN_QUOTA", "service": "ai", "entrypoint": "LoginQuota" }],
   "observability": { "enabled": false },
   "vars": {
     "ALLOWED_ORIGIN": "https://sunland.dev",
