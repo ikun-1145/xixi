@@ -81,34 +81,77 @@
   }
 
   const toHex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-  async function renewalAttempt(value) {
-    const fingerprint = toHex(new Uint8Array(await global.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
-    let saved;
-    try { saved = JSON.parse(global.localStorage.getItem(attemptKey)); } catch { /* Invalid metadata. */ }
-    if (saved?.fingerprint === fingerprint && hex.test(saved.attempt ?? '')) return saved.attempt;
-    const attempt = toHex(global.crypto.getRandomValues(new Uint8Array(32)));
-    // A lost HTTP response must reuse this operation ID, including after a reload.
-    global.localStorage.setItem(attemptKey, JSON.stringify({ fingerprint, attempt }));
-    return attempt;
+  async function terminalOrUnavailable(response, check) {
+    const code = (await response.clone().json().catch(() => null))?.error;
+    check();
+    if ((response.status === 401 && ['SESSION_INVALID', 'SESSION_REPLAYED'].includes(code)) ||
+        (response.status === 403 && ['ACCOUNT_BANNED', 'ACCOUNT_NOT_ACTIVE'].includes(code))) {
+      return { response, data: null };
+    }
+    throw new Error('session-unavailable');
   }
 
   function issued(data, previous = null) {
     const sid = sessionId(data?.token);
     const id = claims(data?.token)?.id;
     return Boolean(sid && sid === data.session_id && id && data.user?.id === id &&
-      !Object.hasOwn(data, 'refresh_token') && (!previous || sameSession(previous, data.token)));
+      !Object.hasOwn(data, 'refresh_token') && !Object.hasOwn(data, 'next_refresh') && (!previous || sameSession(previous, data.token)));
   }
 
   async function renew(value, { fetchImpl, signal = timeout(), isCurrent = () => true } = {}) {
     if (!global.navigator?.locks || !sessionId(value)) throw new Error('session-unavailable');
     return serialize(async () => {
-      if (token() !== value || !isCurrent()) throw new Error('session-changed');
-      const attempt = await renewalAttempt(value);
-      if (token() !== value || !isCurrent()) throw new Error('session-changed');
-      const response = await post('refresh', { session_id: sessionId(value), attempt }, { fetchImpl, signal });
-      const data = response.ok ? await response.json() : null;
-      if (token() !== value || !isCurrent()) throw new Error('session-changed');
-      return { response, data: issued(data, value) ? data : null };
+      const check = () => {
+        if (token() !== value || !isCurrent() || signal.aborted) throw new Error('session-changed');
+      };
+      check();
+      const fingerprint = toHex(new Uint8Array(await global.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
+      check();
+      let saved;
+      try { saved = JSON.parse(global.localStorage.getItem(attemptKey)); } catch { /* Invalid metadata. */ }
+      // Keep a pre-upgrade attempt intact. Changing it after a lost response
+      // would be treated as a replay by the server.
+      let pending = saved?.fingerprint === fingerprint && hex.test(saved.attempt ?? '') ? saved : null;
+      const session_id = sessionId(value);
+      for (let pass = 0; pass < 2; pass++) {
+        if (!pending) {
+          const preparation = await post('prepare', { session_id }, { fetchImpl, signal });
+          check();
+          if (!preparation.ok) return terminalOrUnavailable(preparation, check);
+          const result = await preparation.json();
+          check();
+          if (!hex.test(result?.attempt ?? '') || Object.keys(result).length !== 1) throw new Error('session-unavailable');
+          pending = { fingerprint, attempt: result.attempt, prepared: true };
+          const encoded = JSON.stringify(pending);
+          global.localStorage.setItem(attemptKey, encoded);
+          if (global.localStorage.getItem(attemptKey) !== encoded) throw new Error('session-unavailable');
+        }
+        check();
+        const response = await post('refresh', { session_id, attempt: pending.attempt,
+          ...(pending.prepared === true ? { prepared: true } : {}) }, { fetchImpl, signal });
+        check();
+        if (response.status === 409 && pending.prepared === true) {
+          const error = (await response.clone().json().catch(() => null))?.error;
+          check();
+          if (error === 'SESSION_ADVANCE') {
+            global.localStorage.removeItem(attemptKey);
+            pending = null;
+            continue;
+          }
+          if (error === 'SESSION_PREPARE_REQUIRED') {
+            // Cookie eviction cannot justify a different attempt. Retry the
+            // original operation once under the existing replay policy.
+            pending = { fingerprint, attempt: pending.attempt };
+            continue;
+          }
+        }
+        if (!response.ok) return terminalOrUnavailable(response, check);
+        const data = await response.json();
+        check();
+        if (!issued(data, value)) throw new Error('session-unavailable');
+        return { response, data };
+      }
+      throw new Error('session-unavailable');
     }, signal);
   }
 
