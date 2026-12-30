@@ -97,6 +97,10 @@ test('ai.html checks local login before loading app logic', () => {
     'ai.html should check for a token before app.js runs'
   );
   assert.ok(
+    aiHtml.search(/<script\b[^>]*\bsrc=/i) > guardOffset,
+    'anonymous navigation must not wait for external chat scripts'
+  );
+  assert.ok(
     scriptOffset > guardOffset,
     'login guard must run before ai/app.js is loaded'
   );
