@@ -26,7 +26,7 @@ if (live) {
 }
 const evidence = resolve(process.env.ANNOUNCEMENT_EVIDENCE_DIR || "build/announcement-evidence");
 await mkdir(evidence, { recursive: true });
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp" };
 const server = createServer(async (req, res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url, "http://local").pathname);
@@ -244,12 +244,18 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
         return json({ applied, ...(action.action === "claim" && applied ? { leaseUntil: flags.leaseUntil } : {}) });
       }
       if (url.pathname === "/") {
+        const { request_id } = request.postDataJSON();
+        assert.ok(request_id);
+        headers["X-Conversation-Turn"] = request_id;
+        headers["Access-Control-Expose-Headers"] = "X-Conversation-Turn";
         await sleep(2400);
         return route.fulfill({ status: 200, headers: { ...headers, "Content-Type": "text/event-stream" }, body: 'data: {"choices":[{"delta":{"content":"隔离环境测试回复"}}]}\n\ndata: [DONE]\n\n' });
       }
       return json({});
     }
     if (url.hostname.endsWith(".supabase.co") || url.origin === live?.realtime?.url) {
+      if (url.pathname.endsWith("/sunland_read_conversation_delta")) return json({ cursor: "0", records: [], deleted: [] });
+      if (url.pathname.endsWith("/sunland_apply_conversation_delta")) return json(request.postDataJSON().p_upserts.map(item => item.record));
       if (url.pathname.endsWith("/app_config")) return json({ maintenance_enabled: false });
       if (url.pathname.endsWith("/ai_models")) return json([{ id: "flash", provider: "deepseek", display_name: "DeepSeek V4 Flash", model_name: "deepseek-v4-flash", free_enabled: true, pro_enabled: true, enabled: true, sort_order: 0 }]);
       if (url.pathname.endsWith("/user_profiles")) return json({ user_id: account?.id, email: account?.email, is_banned: false, identity_status: "active", pro: account?.id === other.id });
@@ -262,6 +268,7 @@ async function fixture(state, { account = user, width = 390, height = 844, dark 
     return route.abort("blockedbyclient");
   });
   const page = await context.newPage();
+  page.setDefaultTimeout(30000);
   const errors = [];
   const realtimeEvents = [];
   const announcementJoins = [];
@@ -600,6 +607,7 @@ async function browserFixtureTests() {
       await a.page.waitForFunction(() => document.body.classList.contains("thinking-mode"));
       assert.equal(await a.page.locator(".announcement-dialog").count(), 0);
       await a.page.locator(".announcement-dialog").waitFor();
+      await a.page.getByText("隔离环境测试回复", { exact: true }).first().waitFor();
       await a.page.getByRole("button", { name: "稍后查看" }).click();
       await a.context.setOffline(true);
       state.items.push({ ...banner, version: 2 });
