@@ -47,7 +47,8 @@ test('formal manifest contains verified versioned APK and unsigned IPA packages'
 });
 
 test('downloads show independent versions, sizes, and localized release notes', async () => {
-  const manifest = { ...currentRelease, ipaUrl: 'https://api.sunland.dev/v1/download/ipa?v=1.5.2%2B42' };
+  const manifest = { ...currentRelease, ipaUrl: 'https://api.sunland.dev/v1/download/ipa?v=1.5.2%2B42',
+    desc: '## 中文\n- 改善登录恢复\n## English\n- Improved login recovery\n## 日本語\n- ログインの復元を改善しました' };
   await checkPage((document, i18n) => {
     for (const [platform, url, label] of [['android', manifest.url, 'APK'], ['ios', manifest.ipaUrl, 'IPA']]) {
       const button = document.querySelector(`[data-download-button="${platform}"]`);
@@ -59,12 +60,22 @@ test('downloads show independent versions, sizes, and localized release notes', 
     }
     const notes = document.querySelector('[data-release-description]');
     assert.equal(notes.lang, 'en');
-    assert.ok(notes.querySelector('li').textContent);
+    assert.equal(notes.querySelector('li').textContent, 'Improved login recovery');
     i18n.setLanguage('ja');
     assert.equal(notes.lang, 'ja');
     assert.equal(document.querySelector('#language-select').value, 'ja');
     assert.match(notes.querySelector('li').textContent, /\p{Script=Hiragana}/u);
   }, manifest);
+});
+
+test('plain release descriptions render as text without requiring markdown lists', async () => {
+  const desc = 'Release with <literal> text.';
+  await checkPage(document => {
+    const notes = document.querySelector('[data-release-description]');
+    assert.equal(notes.hidden, false);
+    assert.equal(notes.querySelector('p').textContent, desc);
+    assert.equal(notes.querySelector('literal'), null);
+  }, { ...currentRelease, desc });
 });
 
 test('failure is isolated from healthy platform links and the Web entry', async () => {

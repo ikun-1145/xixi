@@ -135,7 +135,11 @@ function runtime(remote, local = storage({ token: 'app-user' }), tab = storage()
     requestCoordinator: { activeForConversation: () => false },
     updateRequestUiState: () => {},
     chatInner: { hasChildNodes: () => false, replaceChildren: () => {} },
-    renderChatList: () => {}, loadChat: () => {},
+    renderChatList: () => {},
+    loadChat(id) {
+      assert.ok(context.conversations.some(row => row.id === id));
+      context.currentId = id;
+    },
     showToast: value => toasts.push(value), alert: value => toasts.push(value),
   });
   vm.runInContext(syncSource, context);
@@ -498,6 +502,8 @@ test('branch recovery keeps the same operation and target across an uncertain re
   attach(restarted);
   await restarted.context.restoreBranchForCurrentUser(source, 0);
   assert.deepEqual(operations, [operations[0], operations[0]]);
+  assert.equal(restarted.context.currentId, operations[0].target_id);
+  assert.equal(restarted.context.getHistoryVault('user').snapshot.currentId, operations[0].target_id);
   await restarted.context.restoreBranchForCurrentUser(source, 0);
   assert.notEqual(operations[2].target_id, operations[0].target_id);
   assert.equal(operations[0].action, 'restore_branch');

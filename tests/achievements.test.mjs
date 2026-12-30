@@ -118,7 +118,7 @@ test("letter has one status region for both kinds of unlocks and safely renders 
   assert.equal(letter.querySelector("a").getAttribute("href"), "achievements.html?badge=yong-2027");
 });
 
-test("reminders wait until the chat is idle and do not move focus", async t => {
+test("reminders wait until the chat is idle and do not move focus", { timeout: 3000 }, async t => {
   const dom = new JSDOM('<textarea id="composer"></textarea><button type="button">Keep focus</button>', { pretendToBeVisual: true });
   const original = [globalThis.window, globalThis.document];
   globalThis.window = dom.window;
@@ -130,12 +130,22 @@ test("reminders wait until the chat is idle and do not move focus", async t => {
   });
   t.mock.method(globalThis, "setInterval", () => 0);
   let busy = true;
+  const checkedWhileBusy = Promise.withResolvers();
+  const rendered = Promise.withResolvers();
+  const observer = new dom.window.MutationObserver(() => {
+    if (document.querySelector(".achievement-letter")) rendered.resolve();
+  });
+  observer.observe(document.body, { childList: true });
+  t.after(() => observer.disconnect());
   let claims = 0;
   const button = document.querySelector("button");
   button.focus();
   const reminders = installAchievementReminders({
     getCredential: () => ({ userId: "alice", token: "fixture" }),
-    isBusy: () => busy,
+    isBusy: () => {
+      if (busy) checkedWhileBusy.resolve();
+      return busy;
+    },
     request: async (_, options) => {
       if (options.method === "GET") return Response.json(catalog([], { pending: claims === 0 }));
       assert.deepEqual(JSON.parse(options.body), { action: "claim" });
@@ -143,11 +153,12 @@ test("reminders wait until the chat is idle and do not move focus", async t => {
       return Response.json({ recent: [fixture("fresh")], historicalCount: 2 });
     },
   });
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await checkedWhileBusy.promise;
   assert.equal(claims, 0);
+  assert.equal(document.querySelector(".achievement-letter"), null);
   busy = false;
   reminders.activityChanged();
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await rendered.promise;
   assert.equal(claims, 1);
   assert.equal(document.querySelectorAll(".achievement-letter").length, 1);
   assert.equal(document.activeElement, button);

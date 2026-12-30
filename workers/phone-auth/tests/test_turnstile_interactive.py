@@ -20,7 +20,9 @@ spec.loader.exec_module(client)
 class Tests(unittest.TestCase):
     def test_browser_bridge_rejects_other_origins_and_keeps_token_out_of_output(self):
         output, received = io.StringIO(), []
-        with patch('sys.stdout', output):
+        # HTTPServer's optional reverse DNS lookup can stall on an offline host.
+        # Use the literal loopback name and keep the real socket and origin checks.
+        with patch('sys.stdout', output), patch('socket.getfqdn', return_value='localhost'):
             thread = threading.Thread(target=lambda: received.append(client.receive_browser_token()), daemon=True)
             thread.start()
             deadline = time.monotonic() + 5
