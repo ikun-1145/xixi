@@ -140,10 +140,15 @@ test('renewal retries with the same attempt, never Bearer, and refuses a late re
   let attempt;
   const sessions = w.SunlandWebSession;
   const fetchImpl = async (url, init) => {
-    assert.equal(new URL(url).pathname, '/v1/session/refresh');
     assertCookieRequest(init);
     const body = JSON.parse(init.body);
-    assert.deepEqual(Object.keys(body).sort(), ['attempt', 'session_id']);
+    if (new URL(url).pathname === '/v1/session/prepare') {
+      assert.deepEqual(body, { session_id: sid });
+      return Response.json({ attempt: 'a'.repeat(64) });
+    }
+    assert.equal(new URL(url).pathname, '/v1/session/refresh');
+    assert.deepEqual(Object.keys(body).sort(), ['attempt', 'prepared', 'session_id']);
+    assert.equal(body.prepared, true);
     assert.equal(body.session_id, sid);
     assert.match(body.attempt, /^[0-9a-f]{64}$/);
     if (!attempt) { attempt = body.attempt; throw new Error('lost response'); }
@@ -172,6 +177,7 @@ test('managed identity verifies a retained token without rotating, and renews wi
   const called = [];
   const authority = new IdentityAuthority({ renewWebSession: true, fetchImpl: async (url, init) => {
     called.push(new URL(url).pathname);
+    if (called.at(-1) === '/v1/session/prepare') return Response.json({ attempt: 'a'.repeat(64) });
     if (called.at(-1) === '/refresh') {
       assert.equal(init.headers.Authorization, `Bearer ${old.token}`);
       return Response.json(old);
@@ -181,7 +187,7 @@ test('managed identity verifies a retained token without rotating, and renews wi
   } });
   assert.equal((await authority.resolve({ token: old.token, retainToken: true })).identity.token, old.token);
   assert.equal((await authority.resolve({ token: old.token, force: true })).identity.token, fresh.token);
-  assert.deepEqual(called, ['/refresh', '/v1/session/refresh']);
+  assert.deepEqual(called, ['/refresh', '/v1/session/prepare', '/v1/session/refresh']);
 });
 
 test('managed Cookie renewal preserves the distinction between ban and revocation', async t => {
@@ -195,6 +201,7 @@ test('managed Cookie renewal preserves the distinction between ban and revocatio
     [401, 'SESSION_INVALID', 'invalid-token'],
   ]) {
     const fetchImpl = async (url, init) => {
+      if (new URL(url).pathname === '/v1/session/prepare') return Response.json({ attempt: 'a'.repeat(64) });
       assert.equal(new URL(url).pathname, '/v1/session/refresh');
       assertCookieRequest(init);
       return Response.json({ error }, { status });
@@ -344,4 +351,59 @@ test('device list offers a retry and removing a remote device keeps this login',
   assert.ok(doc.querySelector('dialog[open]'));
   assert.equal(w.localStorage.getItem('token'), token);
   assert.deepEqual(calls, [{ action: 'list' }, { action: 'list' }, { action: 'remove', device_id: device.id }]);
+});
+
+test('prepared Cookie recovery needs an authenticated second rotation and stops after one retry', async t => {
+  for (const failAgain of [false, true]) {
+    const w = browser(t);
+    const old = issued('account-a', sid, 1);
+    w.localStorage.setItem('token', old.token);
+    let prepared = 0, rotated = 0;
+    const fetchImpl = async (url, init) => {
+      assertCookieRequest(init);
+      const body = JSON.parse(init.body);
+      if (url.endsWith('/prepare')) return Response.json({ attempt: String(++prepared).repeat(64) });
+      assert.equal(body.attempt, String(++rotated).repeat(64));
+      assert.equal(body.prepared, true);
+      if (rotated === 1 || failAgain) return Response.json({ error: 'SESSION_ADVANCE' }, { status: 409 });
+      return Response.json(issued());
+    };
+    const result = w.SunlandWebSession.renew(old.token, { fetchImpl });
+    if (failAgain) await assert.rejects(result, /session-unavailable/);
+    else assert.equal((await result).data.session_id, sid);
+    assert.equal(rotated, 2);
+    assert.equal(prepared, 2);
+    assert.equal(w.localStorage.getItem('token'), old.token);
+  }
+});
+
+test('missing reservation reuses the same legacy attempt and never turns stale or unknown refusals into logout', async t => {
+  const w = browser(t);
+  const old = issued('account-a', sid, 1);
+  const attempt = 'a'.repeat(64);
+  w.localStorage.setItem('token', old.token);
+  let preparations = 0, retries = 0;
+  for (const error of ['SESSION_STALE', 'UNKNOWN']) {
+    await assert.rejects(w.SunlandWebSession.renew(old.token, { fetchImpl: async (url, init) => {
+      if (url.endsWith('/prepare')) { preparations++; return Response.json({ attempt }); }
+      const body = JSON.parse(init.body);
+      assert.equal(body.attempt, attempt);
+      if (body.prepared) return Response.json({ error: 'SESSION_PREPARE_REQUIRED' }, { status: 409 });
+      retries++;
+      return Response.json({ error }, { status: 401 });
+    } }), /session-unavailable/);
+    assert.equal(w.localStorage.getItem('token'), old.token);
+  }
+  assert.equal(preparations, 1);
+  assert.equal(retries, 2);
+  const key = 'sunland.web-renewal.v1';
+  const legacy = JSON.parse(w.localStorage.getItem(key));
+  delete legacy.prepared;
+  w.localStorage.setItem(key, JSON.stringify(legacy));
+  const { data } = await w.SunlandWebSession.renew(old.token, { fetchImpl: async (url, init) => {
+    assert.equal(new URL(url).pathname, '/v1/session/refresh');
+    assert.deepEqual(JSON.parse(init.body), { session_id: sid, attempt });
+    return Response.json(issued());
+  } });
+  assert.equal(data.session_id, sid);
 });
