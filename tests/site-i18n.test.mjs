@@ -96,7 +96,7 @@ test("all public pages load the shared language runtime and inherit the saved la
   }
 });
 
-test("language observer yields back to the browser after initialization", { timeout: 3000 }, async () => {
+test("language observer yields back to the browser after initialization", { timeout: 10000 }, async t => {
   const projectDirectory = fileURLToPath(new URL("..", import.meta.url));
   const probe = String.raw`
     const fs = require("node:fs");
@@ -105,6 +105,7 @@ test("language observer yields back to the browser after initialization", { time
       runScripts: "outside-only",
       url: "https://sunland.dev/",
     });
+    process.send("dom-loaded");
     dom.window.eval(fs.readFileSync("p/js/site-i18n-extra.js", "utf8"));
     dom.window.eval(fs.readFileSync("p/js/site-i18n.js", "utf8"));
     dom.window.document.dispatchEvent(new dom.window.Event("DOMContentLoaded"));
@@ -117,14 +118,22 @@ test("language observer yields back to the browser after initialization", { time
   const result = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["-e", probe], {
       cwd: projectDirectory,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["ignore", "pipe", "pipe", "ipc"],
     });
     let stdout = "";
     let stderr = "";
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error("site i18n starved the browser event loop"));
-    }, 1500);
+    // Exclude Node and JSDOM startup from the runtime's 1.5 s watchdog.
+    let timer;
+    t.after(() => {
+      clearTimeout(timer);
+      if (child.exitCode === null) child.kill("SIGKILL");
+    });
+    child.once("message", () => {
+      timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error("site i18n starved the browser event loop"));
+      }, 1500);
+    });
 
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");

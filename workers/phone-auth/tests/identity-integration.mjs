@@ -340,8 +340,10 @@ try {
     w.document.querySelector('meta[name="sunland-phone-settings-enabled"]').content='true';
     w.eval(clientScript);
     const original=w.SunlandPhoneAuth;
-    const fetchImpl=(url,init)=>worker.fetch(new Request(url,{...init,headers:{...init.headers,'CF-Connecting-IP':'192.0.2.1'}}),env,{});
-    w.SunlandPhoneAuth={...original,createClient:opts=>original.createClient({...opts,captcha:async()=>'synthetic-turnstile',fetchImpl})};
+    // Match the current browser client. Other route cases retain the legacy provider.
+    const browserEnv = { ...env, PHONE_CAPTCHA_PROVIDER: 'geetest' };
+    const fetchImpl=(url,init)=>worker.fetch(new Request(url,{...init,headers:{...init.headers,'CF-Connecting-IP':'192.0.2.1'}}),browserEnv,{});
+    w.SunlandPhoneAuth={...original,createClient:opts=>original.createClient({...opts,captcha:async()=>'synthetic-geetest',fetchImpl})};
     w.eval(settingsScript);
     const wait=async(predicate,label)=>{
       for(let i=0;i<300;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,25));}
@@ -390,13 +392,30 @@ try {
     TURNSTILE_SECRET:'synthetic-turnstile', PHONE_TURNSTILE_HOSTNAME:'sunland.dev',
     PHONE_AUTH_POLICY: JSON.stringify({perPhoneDaily:10,perIpDaily:20,dailyLimit:20,unitCostMicros:7,
       dailyBudgetMicros:140,totalBudgetMicros:140,ipRequestsPerMinute:100,globalRequestsPerMinute:200})};
+  // Public delivery requires a migrated v2 ledger. Provision the isolated
+  // canary one day earlier so its conservative migration-day cap stays intact.
+  const publicPolicy = JSON.stringify({...JSON.parse(doEnv.PHONE_AUTH_POLICY), dailyLimit:100});
+  const setupEnv = {...doEnv, PHONE_RELEASE_MODE:'canary',
+    PHONE_SMS_CANARY_PHONE_HASHES:JSON.stringify([createHmac('sha256',doEnv.PHONE_AUTH_HMAC_KEY).update('phone\0'+'13700000005').digest('hex')]),
+    PHONE_AUTH_V2_POLICY:publicPolicy,
+    PHONE_IDENTITY_ENABLED:'false', PHONE_SMS_ENABLED:'false', PHONE_NEW_REGISTRATION_ENABLED:'false',
+    PHONE_ACCOUNT_MANAGEMENT_ENABLED:'false', PHONE_EMAIL_REAUTH_ENABLED:'false',
+    PHONE_TURNSTILE_DIAGNOSTICS_ENABLED:'false', PHONE_LOGIN_EXTRA_CANARY_ENABLED:'false'};
+  const yesterday = Date.now() - 86400000;
+  const setup = new PhoneAuthCoordinator({storage},setupEnv,{now:()=>yesterday});
+  for (const action of ['initialize', 'migrate-v2']) {
+    const result = await setup.fetch(new Request('https://internal/'+action, {
+      method:'POST', headers:{Authorization:`Bearer ${doEnv.PHONE_AUTH_ADMIN_TOKEN}`}, body:'{}',
+    }));
+    assert.equal(result.status,200,action);
+    if(action==='migrate-v2') assert.equal((await result.json()).schema,2);
+  }
+  Object.assign(doEnv,{PHONE_AUTH_POLICY:publicPolicy,PHONE_LOGIN_EXTRA_CANARY_ENABLED:'false'});
   const coordinator = new PhoneAuthCoordinator({storage},doEnv,{fetchImpl:async (url,init) => {
     if (new URL(url).hostname === 'challenges.cloudflare.com') return Response.json({success:true,hostname:'sunland.dev',action:`phone_${JSON.parse(init.body).response.split(':')[0]}`,challenge_ts:new Date().toISOString()});
     assert.equal(new URL(url).hostname,'relay.invalid'); const payload=JSON.parse(init.body);
     assert.equal(payload.scene,'login'); relayCode=payload.code; return Response.json({ok:1});
   }});
-  const initialized=await coordinator.fetch(new Request('https://internal/initialize',{method:'POST',headers:{Authorization:`Bearer ${doEnv.PHONE_AUTH_ADMIN_TOKEN}`},body:'{}'}));
-  assert.equal(initialized.status,200);
   const liveSms={sendPhoneCode:(_env,input,ctx)=>coordinator.send(input,ctx),checkPhoneCode:(_env,input,ctx)=>coordinator.check(input,ctx)};
   const realWorker=createPhoneAuthWorker({fetch:async()=>new Response(null,{status:404})},hooks,{sms:liveSms,loginOnly:true});
   async function realCall(route,body) {

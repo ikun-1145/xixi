@@ -6,6 +6,41 @@
   "use strict";
 
   const generatedCatalog = {
+  "设备位置": {
+    "zh-Hant": "裝置位置",
+    "en": "Device location",
+    "ja": "デバイスの位置情報",
+    "ko": "기기 위치",
+    "es": "Ubicación del dispositivo"
+  },
+  "霜蓝 AI 仅在你当前的问题需要当前位置时使用前台定位，例如查询当地天气、附近兽聚或获取当前位置。首次使用需授权；可在「数据与隐私」关闭 AI 位置访问，或在设备系统设置或浏览器网站设置撤回授权。拒绝后仍可手动输入城市，服务不会使用 IP 定位替代。我们不会持续追踪或建立位置历史。": {
+    "zh-Hant": "霜藍 AI 僅在你目前的問題需要得知所在位置時使用前景定位，例如查詢當地天氣、附近的獸聚或目前位置。首次使用時需要授權。你可以在「資料與隱私」關閉 AI 位置存取權，或在裝置的系統設定或瀏覽器的網站設定撤銷授權。拒絕後仍可手動輸入城市，服務不會改用 IP 定位。我們不會持續追蹤或建立位置紀錄。",
+    "en": "Sunland AI uses foreground location only when your current question requires it, for example to check local weather, find nearby furry events or show your location. You must grant permission the first time. You can turn off AI location access in Data and Privacy or revoke permission in your device or browser site settings. If you decline, you can still enter a city manually. We do not use IP geolocation as a fallback, track you continuously or keep a location history.",
+    "ja": "霜藍 AI は、現地の天気、近くのファーリーイベント、現在地など、今の質問に位置情報が必要な場合に限り、フォアグラウンドで位置情報を取得します。初回は許可が必要です。「データとプライバシー」で AI の位置情報へのアクセスをオフにするか、端末の設定やブラウザのサイト設定で許可を取り消せます。拒否しても都市名を手入力できます。IP アドレスによる代替測位や継続的な追跡、位置履歴の作成は行いません。",
+    "ko": "Sunland AI는 현지 날씨, 근처 퍼리 행사 또는 현재 위치를 묻는 등 이번 질문에 위치가 필요할 때만 포그라운드에서 위치를 확인합니다. 처음 사용할 때 권한을 허용해야 합니다. 데이터 및 개인정보 보호에서 AI의 위치 접근을 끄거나 기기 설정 또는 브라우저의 사이트 설정에서 권한을 취소할 수 있습니다. 거부해도 도시를 직접 입력할 수 있습니다. IP로 위치를 대신 추정하거나 지속적으로 추적하거나 위치 기록을 만들지 않습니다.",
+    "es": "Sunland AI solo accede a tu ubicación en primer plano cuando lo requiere tu pregunta, por ejemplo para consultar el tiempo local, buscar eventos furry cercanos o mostrar dónde estás. La primera vez debes dar permiso. Puedes desactivar el acceso de la IA a la ubicación en Datos y privacidad o revocar el permiso en los ajustes del dispositivo o del sitio en el navegador. Si lo rechazas, puedes escribir la ciudad. No recurrimos a la geolocalización por IP ni hacemos un seguimiento continuo ni creamos un historial de ubicaciones."
+  },
+  "App 使用设备系统定位及其逆地理编码服务；系统服务可能为解析地点接收坐标。网页端使用浏览器定位；需要识别城市、区县时，会把本次坐标发给免费的": {
+    "zh-Hant": "App 使用裝置系統的定位與反向地理編碼服務，系統服務可能接收座標以辨識地點。網頁版使用瀏覽器定位，需要辨識城市或區縣時，會將本次座標傳給免費的",
+    "en": "The app uses your operating system’s location and reverse geocoding services. They may receive coordinates to identify a place. The website uses browser location. To identify a city, district or county, it sends the current coordinates to the free",
+    "ja": "アプリは端末の測位サービスと逆ジオコーディングを利用します。場所を特定するためにシステムサービスが座標を受け取ることがあります。ウェブ版はブラウザの位置情報を使い、都市や市区町村を特定する際に、その時点の座標を無料の",
+    "ko": "앱은 기기 운영체제의 위치 서비스와 역지오코딩을 사용합니다. 시스템 서비스는 장소를 식별하기 위해 좌표를 받을 수 있습니다. 웹에서는 브라우저의 위치 기능을 사용하며 도시나 시군구를 식별할 때 현재 좌표를 무료",
+    "es": "La aplicación usa los servicios de ubicación y geocodificación inversa del sistema, que pueden recibir coordenadas para identificar un lugar. La web usa la ubicación del navegador. Para identificar la ciudad, el distrito o el municipio, envía las coordenadas actuales al servicio gratuito de"
+  },
+  "客户端逆地理编码服务，该服务也可能看到连接 IP。它仅用于把坐标转换为地名，不用于 IP 定位回退。网页目前不提供门牌级逆地理编码。": {
+    "zh-Hant": "用戶端反向地理編碼服務。該服務也可能看到連線 IP。它僅用於將座標轉換為地名，不用於 IP 定位備援。網頁版目前不提供門牌級反向地理編碼。",
+    "en": "client-side reverse geocoding service, which may also see your connection’s IP address. We use this service only to turn coordinates into place names. We do not use it for IP geolocation. The website does not currently support reverse geocoding to a street number.",
+    "ja": "クライアント向け逆ジオコーディングサービスに送信します。このサービスでは接続元の IP アドレスも確認できる場合があります。利用目的は座標を地名に変換することだけで、IP アドレスによる代替測位には使いません。現在、ウェブ版は番地までの逆ジオコーディングに対応していません。",
+    "ko": "클라이언트 역지오코딩 서비스로 보냅니다. 이 서비스는 연결 IP도 볼 수 있습니다. 좌표를 지명으로 변환하는 데에만 사용하며 IP 기반 대체 위치 확인에는 사용하지 않습니다. 웹에서는 현재 건물 번호 단위의 역지오코딩을 지원하지 않습니다.",
+    "es": "de geocodificación inversa para clientes. Este servicio también puede ver la IP de la conexión. Solo lo usamos para convertir coordenadas en nombres de lugares, sin recurrir a la geolocalización por IP. La web aún no ofrece geocodificación inversa a nivel de número de calle."
+  },
+  "本轮所需的地名等信息提交给霜蓝 AI 网关，并可能发送给 DeepSeek。坐标仅在直线距离计算需要时临时提交网关；明确查询详细地址时，App 可在本机临时显示系统识别的地址。定位工具的原始结果不写入聊天库、同步记录、分析或错误日志；回复中使用的城市、区县等会随普通聊天保存。FCC 与公开网页搜索只使用必要的城市、区县或公开目的地。": {
+    "zh-Hant": "本輪所需的地名等資訊會提交給霜藍 AI 閘道，也可能傳送給 DeepSeek。只有計算直線距離時，座標才會暫時提交給閘道。你明確查詢詳細地址時，App 可在本機暫時顯示系統辨識的地址。定位工具的原始結果不會寫入聊天資料庫、同步紀錄、分析或錯誤日誌。回覆中使用的城市、區縣等資訊會隨一般聊天儲存。FCC 與公開網頁搜尋僅使用必要的城市、區縣或公開目的地。",
+    "en": "Place names and other details needed for this turn go to the Sunland AI gateway and may be sent to DeepSeek. Coordinates are sent temporarily to the gateway only to calculate straight-line distances. If you explicitly ask for a full address, the app may briefly display the address identified by the system on your device. Raw location tool results are excluded from the chat database, sync records, analytics and error logs. Cities, districts and counties mentioned in replies are saved with normal chats. FCC and public web searches use only the necessary city, district, county or public destination.",
+    "ja": "今回の回答に必要な地名などは霜藍 AI ゲートウェイに送信され、DeepSeek にも送られることがあります。座標をゲートウェイに一時的に送るのは直線距離の計算に必要な場合だけです。詳細な住所を明示的に尋ねた場合、アプリはシステムが特定した住所を端末上に一時表示できます。位置情報ツールの生データは、チャットデータベース、同期記録、分析、エラーログに記録されません。回答に含まれる都市や市区町村は通常のチャットとともに保存されます。FCC と公開ウェブ検索では、必要な都市、市区町村、公開されている目的地だけを使用します。",
+    "ko": "이번 답변에 필요한 지명 등의 정보는 Sunland AI 게이트웨이에 전달되며 DeepSeek에도 전송될 수 있습니다. 좌표는 직선거리를 계산할 때만 게이트웨이에 일시적으로 전송됩니다. 상세 주소를 명시적으로 요청하면 앱이 시스템에서 식별한 주소를 기기에 잠시 표시할 수 있습니다. 위치 도구의 원본 결과는 채팅 데이터베이스, 동기화 기록, 분석 또는 오류 로그에 기록되지 않습니다. 답변에 포함된 도시나 시군구는 일반 채팅과 함께 저장됩니다. FCC와 공개 웹 검색에는 필요한 도시, 시군구 또는 공개된 목적지만 사용합니다.",
+    "es": "Los nombres de lugares y otros datos necesarios para esta respuesta se envían a la pasarela de Sunland AI y pueden enviarse a DeepSeek. Las coordenadas solo se envían temporalmente a la pasarela para calcular distancias en línea recta. Si pides expresamente una dirección completa, la aplicación puede mostrar brevemente en el dispositivo la dirección identificada por el sistema. Los resultados sin procesar de la herramienta de ubicación no se guardan en la base de datos del chat, los registros de sincronización, los análisis ni los registros de errores. Las ciudades, los distritos y los municipios que aparecen en las respuestas se guardan con el chat normal. FCC y las búsquedas en la web pública solo usan la ciudad, el distrito, el municipio o el destino público necesarios."
+  },
   "未读": {"zh-Hant":"未讀","en":"Unread","ja":"未読","ko":"읽지 않음","es":"Sin leer"},
   "已读": {"zh-Hant":"已讀","en":"Read","ja":"既読","ko":"읽음","es":"Leído"},
   "全部标为已读": {"zh-Hant":"全部標為已讀","en":"Mark all as read","ja":"すべて既読にする","ko":"모두 읽음으로 표시","es":"Marcar todo como leído"},

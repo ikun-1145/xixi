@@ -42,7 +42,8 @@ function extractTitleGenerator(dependencies) {
 function extractScheduleTitle({ conversations, generateTitleFromAI }) {
   const start = aiApp.indexOf('function scheduleRequestTitle');
   const end = aiApp.indexOf('function addRegenerateButton', start);
-  const source = aiApp.slice(start, end);
+  const temporaryCheck = aiApp.slice(aiApp.indexOf('function isTemporaryChat('), aiApp.indexOf('let cloudSyncRequest'));
+  const source = temporaryCheck + aiApp.slice(start, end);
   const requestCoordinator = {
     target(requestContext) {
       return conversations.find(item => item.id === requestContext.conversationId) || null;
@@ -289,6 +290,20 @@ test('AI title generation uses the dedicated endpoint instead of chat quota', as
     method: 'POST',
     body: { conversationId: '1795258285119', userMessage: '下周去哪里旅行', aiMessage: '可以考虑去海边' },
   }]);
+});
+
+test('temporary conversations do not request or persist a generated title', async () => {
+  const target = conversation('tmp-memory-test');
+  let calls = 0;
+  const schedule = extractScheduleTitle({
+    conversations: [target],
+    generateTitleFromAI: async () => { calls++; return 'unexpected'; },
+  });
+  schedule({ conversationId: target.id, userId: 'user-a', requestId: 'temp-test',
+    history: [system, { role: 'user', content: 'hello' }, { role: 'assistant', content: 'hi' }] });
+  await Promise.resolve();
+  assert.equal(calls, 0);
+  assert.equal(target.title, '新对话');
 });
 
 test('AI title generation runs only after the first user and assistant messages', async () => {

@@ -157,7 +157,7 @@ test('live local and cloud code preserve provider invariants with versioned hist
   assert.match(aiApp, /setConversationProvider\(c, model\.provider, currentModel\)/);
   assert.match(aiApp, /const hasStarted = hasConversationStarted\(c\)/);
   assert.match(aiApp, /latest && !hasConversationStarted\(latest\)/);
-  assert.match(aiApp, /sync\.reconcileDeltas\(conversations,/);
+  assert.match(aiApp, /sync\.reconcileDeltas\(conversations\.filter\(record => !isTemporaryChat\(record\.id\)\),/);
   const syncSource = fs.readFileSync(new URL('../ai/history-sync.js', import.meta.url), 'utf8');
   assert.match(syncSource, /filterConversationsForUser\(\[copy\(record\)\], this\.userId\)/);
   assert.match(syncSource, /hasConversationStarted\(record\) && record\.provider !== remote\.provider/);
