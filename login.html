@@ -1061,6 +1061,8 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
         if (step === 'registration') renderEmailSend(emailSeconds);
         if (phoneNotice) msg.textContent = phoneNotice.code ? phoneAuth.errorText({code: phoneNotice.code}) : tr(phoneNotice.source);
       }
+      // The deferred language pack initializes after this inline setup.
+      document.addEventListener('DOMContentLoaded', renderCopy, { once: true });
       window.addEventListener('site-language-change', () => renderCopy());
       function renderEmailSend(seconds = 0) {
         emailSeconds = seconds; emailSend.disabled = phonePending || seconds > 0;
