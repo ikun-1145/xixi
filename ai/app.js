@@ -3141,7 +3141,18 @@ function canAnimateChat() {
 
 function visibleChatItems(items, viewport = chat.getBoundingClientRect()) {
   const visible = [];
-  for (const element of items) {
+  // Chat rows stack vertically. Skip the offscreen prefix before cloning or animating.
+  let start = 0;
+  let end = items.length;
+  while (end - start > 16) {
+    const middle = Math.floor((start + end) / 2);
+    const bounds = items[middle].getBoundingClientRect();
+    if (!bounds.height) break; // A hidden row has no reliable position.
+    if (bounds.bottom <= viewport.top) start = middle + 1;
+    else end = middle;
+  }
+  for (let i = start; i < items.length; i++) {
+    const element = items[i];
     const bounds = element.getBoundingClientRect();
     if (bounds.top >= viewport.bottom) break;
     if (bounds.height && bounds.bottom > viewport.top) visible.push({ element, bounds });
@@ -4959,8 +4970,13 @@ for (const track of welcome.querySelectorAll(".welcome-track")) {
     cancelAnimationFrame(frame);
     if (copies.length) frame = requestAnimationFrame(animate);
   }
-  new ResizeObserver(syncTrack).observe(track);
-  reduced.addEventListener("change", syncTrack);
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(syncTrack).observe(track);
+  } else {
+    window.addEventListener("resize", syncTrack);
+    syncTrack();
+  }
+  reduced.addEventListener?.("change", syncTrack);
 }
 
 async function holdForMaintenanceIfEnabled() {
@@ -5081,20 +5097,27 @@ window.__SUNLAND_AI_REVEAL__?.(() => {
 const scrollBtn = document.getElementById("scrollBottomBtn");
 
 if (scrollBtn) {
-  // 监听滚动，离底部超过 150px 才显示
-  chat.addEventListener("scroll", () => {
-    const distFromBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight;
-    scrollBtn.tabIndex = distFromBottom > 150 ? 0 : -1;
-    if (distFromBottom > 150) {
-      scrollBtn.style.opacity = "1";
-scrollBtn.style.pointerEvents = "auto";
-scrollBtn.style.transform = "translateY(0) scale(1)";
-    } else {
-      scrollBtn.style.opacity = "0";
-scrollBtn.style.pointerEvents = "none";
-scrollBtn.style.transform = "translateY(8px) scale(0.9)";
-    }
-  });
+  let shown = false;
+  function updateScrollButton() {
+    const show = chatInner.childElementCount > 0 &&
+      chat.scrollHeight - chat.scrollTop - chat.clientHeight > 150;
+    if (shown === show) return;
+    shown = show;
+    scrollBtn.tabIndex = show ? 0 : -1;
+    scrollBtn.style.opacity = show ? "1" : "0";
+    scrollBtn.style.pointerEvents = show ? "auto" : "none";
+    scrollBtn.style.transform = show ? "translateY(0) scale(1)" : "translateY(8px) scale(0.9)";
+  }
+  chat.addEventListener("scroll", updateScrollButton, { passive: true });
+  // The keyboard and streamed replies can change the distance without scrolling.
+  if (typeof ResizeObserver === "function") {
+    const resize = new ResizeObserver(updateScrollButton);
+    resize.observe(chat);
+    resize.observe(chatInner);
+  } else {
+    window.addEventListener("resize", updateScrollButton);
+    updateScrollButton();
+  }
 
   // 点击滚到底部
   scrollBtn.onclick = () => {

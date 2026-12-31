@@ -207,10 +207,13 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
       const view = chatInner.lastElementChild;
       const rendered = view && view !== previousView ? [...view.querySelectorAll('.furry-event-title')].map(node=>node.textContent) : [];
       assert.equal(rendered.length,cards,prompt);
+      if (cards) assert.match(view.querySelector('.furry-event-header').textContent, /相关兽聚活动/, prompt);
+      if (prompt === '换成杭州的') assert.match(view.textContent, /获取失败/);
       assert.match(history.at(-1).content,expected,prompt);
       if (prompt === '推荐5个你觉得适合的') recommendations = rendered;
       if (prompt === '把刚才推荐的几个再显示一下') assert.deepEqual(rendered,recommendations);
       if (prompt === '宁波的' || prompt === '显示几个卡片给我看') {
+        assert.match(view.querySelector('.furry-event-empty').textContent, /没有找到相关兽聚活动/);
         assert.equal(latestSavedFurryCard(history).furryPage.query.location_scope.name,'宁波');
         assert.equal(latestSavedFurryCard(history).furryPage.eventReference,undefined);
       }
