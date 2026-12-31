@@ -303,6 +303,7 @@ test('temporary conversations do not request or persist a generated title', asyn
     history: [system, { role: 'user', content: 'hello' }, { role: 'assistant', content: 'hi' }] });
   await Promise.resolve();
   assert.equal(calls, 0);
+  assert.equal(target._autoTitle, undefined);
   assert.equal(target.title, '新对话');
 });
 
