@@ -89,7 +89,7 @@ function requestHarness({ enabled = true, response, visible = true, cancel = fal
     const originalStatus = updateWebSearchStatus;
     updateWebSearchStatus = (context, status) => {
       statuses.push(status); originalStatus(context, status);
-      labels.push(context.bubble.querySelector('.web-search-status')?.textContent ?? null);
+      labels.push(context.bubble.querySelector('.web-search-status')?.getAttribute('aria-label') ?? null);
     };
     ${runSource}
     return runDeepSeekRequest;`)(...Object.values(deps), statuses, labels);
@@ -257,7 +257,10 @@ test('switching conversation while the real request awaits response isolates all
   const h = requestHarness({ response });
   const pending = h.run();
   assert.equal(h.requests.length, 1);
-  assert.equal(h.context.bubble.querySelector('.web-search-status').textContent, '正在搜索网络…');
+  const status = h.context.bubble.querySelector('.web-search-status');
+  assert.equal(status.getAttribute('aria-label'), '正在搜索网络…');
+  assert.equal(status.textContent, '');
+  assert.equal(status.getAttribute('role'), 'status');
   h.setVisible(false);
   // Loading another conversation replaces the visible chat DOM while this request remains pending.
   h.context.bubble.replaceChildren();
@@ -331,9 +334,14 @@ test('slow requests clear search progress in both normal and deep thinking modes
     const h = requestHarness({ deep, response });
     const pending = h.run();
     assert.ok(h.context.bubble.querySelector('.web-search-status'));
+    const dots = h.dom.window.document.createElement('span');
+    dots.className = 'thinking';
+    h.context.bubble.append(dots);
     h.timers.find(timer => timer.delay === 15000).callback();
     assert.equal(h.context.bubble.querySelector('.web-search-status'), null);
     assert.equal(h.context.webSearchStatus, 'answering');
+    assert.equal(h.context.bubble.textContent, '');
+    assert.equal(h.context.bubble.querySelector('.thinking'), dots);
     resolveResponse(streamResponse([answer, '[DONE]']));
     await pending;
     assert.equal(h.messages[0].content, '正常回复');
