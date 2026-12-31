@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { JSDOM } from "jsdom";
 import test from "node:test";
 
 import {
@@ -75,4 +76,34 @@ test("new reasoning labels are available in all six supported languages", () => 
     assert.match(block, /"ko":/u);
     assert.match(block, /"es":/u);
   }
+});
+
+test("thinking dots stay mounted across deltas while reasoning remains accessible", () => {
+  const { window } = new JSDOM("<div></div>");
+  const source = aiApp.slice(aiApp.indexOf("function getReasoningDisclosureView("),
+    aiApp.indexOf("function ensureAssistantContent("));
+  const { createThinkingDots, ensureReasoningDisclosure, completeReasoningDisclosure } =
+    new Function("document", "uiText", "renderSafeMarkdown", source +
+      "\nreturn { createThinkingDots, ensureReasoningDisclosure, completeReasoningDisclosure };")(
+      window.document, text => text, (element, text) => { element.textContent = text; });
+  const dots = createThinkingDots();
+  assert.equal(dots.getAttribute("role"), "status");
+  assert.equal(dots.getAttribute("aria-label"), "正在思考");
+  assert.equal(dots.textContent, "");
+  const bubble = window.document.querySelector("div");
+  const view = ensureReasoningDisclosure(bubble, { thinking: true });
+  assert.equal(view.status.textContent, "");
+  assert.equal(view.toggle.getAttribute("aria-label"), "正在思考");
+  assert.equal(view.status.querySelectorAll(".dot").length, 3);
+  const original = view.status.firstElementChild;
+  ensureReasoningDisclosure(bubble, { thinking: true, reasoningContent: "核对范围" });
+  assert.equal(view.status.firstElementChild, original);
+  view.toggle.click();
+  assert.equal(view.content.hidden, false);
+  assert.equal(view.content.textContent, "核对范围");
+  completeReasoningDisclosure(bubble, "核对范围和日期");
+  assert.equal(view.status.textContent, "思考过程");
+  assert.equal(view.content.textContent, "核对范围和日期");
+  assert.equal(view.status.querySelector(".thinking"), null);
+  window.close();
 });

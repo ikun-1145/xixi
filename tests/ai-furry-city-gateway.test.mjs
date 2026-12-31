@@ -143,6 +143,12 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
       await run({history,bubble:window.document.querySelector('#answer'),controller:new AbortController(),
         nativeFurry:true,userId:'fixture-user',sessionGeneration:1,conversationId:1795258285119});
     };
+    const clarification = '请确认查询范围。';
+    await runFrames({choices:[{delta:{content:clarification},finish_reason:'stop'}]});
+    assert.equal(history.at(-1).content, clarification);
+    assert.equal(history.at(-1).interrupted, undefined);
+    assert.deepEqual(errors, []);
+    history.push({role:'user',content:'全国的呢'});
     await runFrames(outcome);
     assert.equal(history.at(-1).content, '兽聚信息暂时获取失败，请稍后再试');
     history.at(-1).furryResult.pageQuery = {};
@@ -159,6 +165,11 @@ async function verifyWebTurns(t, exploration = false, mocked = false) {
       overrideResponse = () => new Response(new ReadableStream({start(controller) { wire = controller; }}));
       const bubble = window.document.querySelector('#answer');
       const pending = run({history,bubble,controller:new AbortController(),nativeFurry:true,userId:'fixture-user',sessionGeneration:1,conversationId:1795258285119});
+      const dots = window.document.createElement('span');
+      dots.className = 'thinking';
+      bubble.replaceChildren(dots);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(bubble.firstElementChild, dots, 'response headers alone must not remove the animation');
       const emit = value => wire.enqueue(new TextEncoder().encode(`data: ${value}\n\n`));
       const before = chatInner.childElementCount;
       const rendered = new Promise(resolve => { onRender = resolve; });

@@ -598,13 +598,7 @@ function showLoading() {
   const bubble = document.createElement("div");
   bubble.className = "bubble";
 
-  bubble.innerHTML = `
-    <div class="thinking">
-      <div class="dot"></div>
-      <div class="dot"></div>
-      <div class="dot"></div>
-    </div>
-  `;
+  bubble.appendChild(createThinkingDots());
 
   div.appendChild(bubble);
   document.getElementById("chatInner").appendChild(div);
@@ -3376,10 +3370,32 @@ function setReasoningExpanded(view, expanded) {
   view.panel.classList.toggle("is-expanded", nextExpanded);
 }
 
+function createThinkingDots() {
+  const thinking = document.createElement("span");
+  thinking.className = "thinking";
+  thinking.setAttribute("role", "status");
+  thinking.setAttribute("aria-label", uiText("正在思考"));
+  for (let index = 0; index < 3; index += 1) {
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    thinking.appendChild(dot);
+  }
+  return thinking;
+}
+
 function updateReasoningStatus(view, thinking) {
   if (!view?.status || !view.toggle) return;
   const label = uiText(thinking ? "正在思考" : "思考过程");
-  view.status.textContent = label;
+  if (thinking) {
+    // Keep the same animation nodes across reasoning deltas.
+    if (!view.status.firstElementChild) {
+      const dots = createThinkingDots();
+      dots.setAttribute("aria-hidden", "true");
+      view.status.replaceChildren(dots);
+    }
+  } else {
+    view.status.textContent = label;
+  }
   view.status.classList.toggle("is-thinking", Boolean(thinking));
   view.toggle.setAttribute("aria-label", label);
 }
@@ -3527,14 +3543,7 @@ function addMessage(text, type, options = {}) {
           renderSafeMarkdown(ensureAssistantContent(bubble), options.partialContent);
         }
       } else {
-        const thinking = document.createElement("span");
-        thinking.className = "thinking";
-        for (let index = 0; index < 3; index += 1) {
-          const dot = document.createElement("span");
-          dot.className = "dot";
-          thinking.appendChild(dot);
-        }
-        bubble.appendChild(thinking);
+        bubble.appendChild(createThinkingDots());
       }
     } else {
       // 实时回复与历史恢复统一走白名单 Markdown 渲染入口。
@@ -4024,11 +4033,11 @@ function updateWebSearchStatus(requestContext, status) {
   }
   if (status !== "searching" && status !== "search_complete") return;
   const label = document.createElement("span");
-  label.className = "web-search-status";
+  label.className = "web-search-status assistant-live-status";
   label.setAttribute("role", "status");
   label.setAttribute("aria-live", "polite");
-  label.textContent = uiText(status === "search_complete"
-    ? "正在整理搜索结果…" : "正在搜索网络…");
+  label.setAttribute("aria-label", uiText(status === "search_complete"
+    ? "正在整理搜索结果…" : "正在搜索网络…"));
   requestContext.bubble.appendChild(label);
 }
 
@@ -4089,6 +4098,7 @@ async function runDeepSeekRequest(requestContext) {
       const label = requestContext.locationLabel ?? document.createElement('div');
       requestContext.locationLabel = label;
       label.setAttribute('role', 'status');
+      label.classList.toggle('assistant-live-status', status === 'locating');
       label.style.fontSize = '0.875em';
       label.textContent = `⌖ ${uiText({permission:'正在请求位置权限…', locating:'正在获取当前位置…',
         used:'已使用当前位置', unavailable:'未获取当前位置'}[status])}`;
@@ -4123,7 +4133,7 @@ async function runDeepSeekRequest(requestContext) {
       if (!softTimeoutShown && !fullText && !locationRunning) {
         updateWebSearchStatus(requestContext, "answering");
         if (isRequestVisible(requestContext) && !requestContext.deep) {
-          requestContext.bubble.textContent = uiText("响应较慢，请稍等…");
+          requestContext.bubble.querySelector(".thinking")?.setAttribute("aria-label", uiText("响应较慢，请稍等…"));
         }
         softTimeoutShown = true;
       }
@@ -4239,8 +4249,6 @@ async function runDeepSeekRequest(requestContext) {
         if (requestContext.deep) {
           ensureReasoningDisclosure(requestContext.bubble, { thinking: true });
           requestContext.bubble.querySelector(".ai-answer-content")?.remove();
-        } else {
-          requestContext.bubble.textContent = "";
         }
       }
 
@@ -4495,7 +4503,7 @@ async function runDeepSeekRequest(requestContext) {
             });
             requestContext.bubble.querySelector(".ai-answer-content")?.remove();
           } else {
-            requestContext.bubble.textContent = "";
+            requestContext.bubble.replaceChildren(createThinkingDots());
           }
         }
         await new Promise(resolve => setTimeout(resolve, 500));

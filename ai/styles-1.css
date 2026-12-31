@@ -999,16 +999,14 @@ body.night #webSearchBtn.active {
 #webSearchBtn:disabled { opacity: .42; cursor: not-allowed; }
 #webSearchBtn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 #webSearchBtn:focus-visible::after { opacity: 1; }
-.web-search-status {
-  display: block;
-  min-height: 1.5em;
-  font-size: .875em;
-  line-height: 1.5;
-  color: #64748b;
+.assistant-live-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-body.night .web-search-status { color: #cbd5e1; }
-.bubble:has(> .web-search-status) > .thinking,
-.bubble:has(> .web-search-status) > .reasoning-disclosure { display: none; }
 @media (prefers-reduced-motion: reduce) {
   #webSearchBtn { transition: none; }
 }
