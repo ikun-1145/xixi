@@ -1,0 +1,12 @@
+.modal-content.client-active > :not(.client-panel,.brand,.title,.close),
+.client-panel [hidden], .client-panel[hidden] { display:none !important }
+.client-providers,.client-panel { margin-top:16px; text-align:center; font-size:14px; color:var(--frost-text) }
+.client-providers { border-top:1px solid var(--frost-line); padding-top:15px; display:flex; flex-wrap:wrap; justify-content:center; gap:10px }
+.client-providers span { flex-basis:100% }
+.client-providers button,.client-panel button,.client-panel div a { color:inherit; background:transparent; border:none; padding:0 10px; min-height:44px; cursor:pointer; font:inherit }
+.client-providers img { width:44px; height:44px; border-radius:12px; display:block }
+.client-panel > img { width:min(236px,100%); height:auto; border-radius:12px; image-rendering:pixelated; margin:12px auto }
+.client-panel p { line-height:1.55; margin:10px 0 }
+.client-panel button,.client-panel div a { display:block; width:100%; line-height:1.4; padding:12px; box-sizing:border-box; border-radius:16px }
+.client-panel div a:first-child,.client-panel button:not(:last-child) { background:var(--frost-accent); color:var(--frost-on-accent) }
+.client-panel button:disabled { opacity:.5; cursor:default }

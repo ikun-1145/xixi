@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Sunland AI</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.6 system-ui }
+  main { margin: 12vh auto; max-width: 26rem; padding: 24px; text-align:center }
+  a { display:block; padding:12px; color:LinkText }
+  [hidden] { display:none }
+</style>
+<main>
+  <img src="/p/branding/client-login.png" width="64" height="64" alt="Sunland AI">
+  <p></p><a id="openApp" hidden></a><a id="download" href="https://sunland.dev/download.html"></a>
+</main>
+<script>
+  const fragment = location.hash;
+  history.replaceState(null,'',location.pathname);
+  const copy = {
+    zh:['如果没有打开客户端，请用系统浏览器重试或更新客户端。完成授权后，请关闭此页并返回原登录标签页。','打开霜蓝 AI','下载客户端'],
+    'zh-Hant':['若未開啟用戶端，請使用系統瀏覽器或更新用戶端。授權後請關閉此頁，返回原登入分頁。','開啟霜藍 AI','下載用戶端'],
+    en:['If the app did not open, use your system browser or update the app. After approval close this page and return to the original sign-in tab.','Open Sunland AI','Download app'],
+    ja:['開かない場合は標準ブラウザを使うか、アプリを更新してください。承認後、このページを閉じて元のログインタブに戻ってください。','霜藍 AI を開く','ダウンロード'],
+    ko:['열리지 않으면 기본 브라우저를 사용하거나 앱을 업데이트하세요. 승인 후 이 탭을 닫고 로그인 탭으로 돌아오세요.','Sunland AI 열기','앱 다운로드'],
+    es:['Usa el navegador del sistema o actualiza la aplicación. Tras aprobar, cierra esta página y vuelve a la pestaña de acceso original.','Abrir Sunland AI','Descargar aplicación']
+  };
+  let lang = navigator.language.split('-')[0];
+  try { lang = localStorage.getItem('lang') || lang; } catch {}
+  document.documentElement.lang = lang;
+  const openApp = document.getElementById('openApp');
+  [document.querySelector('p').textContent,openApp.textContent,document.getElementById('download').textContent] = copy[lang] || copy.en;
+  if (/^#[a-f0-9]{64}$/.test(fragment)) {
+    openApp.href = 'sunland://client-login'+fragment;
+    openApp.hidden = false;
+  }
+</script>
+</html>
