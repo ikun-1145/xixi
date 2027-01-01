@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { historyHasTurnMessage } from '../ai/conversation-turn.js';
 import { JSDOM } from 'jsdom';
 import { HistorySync, HistoryConflict } from '../ai/history-sync.js';
 import { HistoryVault, vaultPrefix } from '../ai/history-vault.js';
@@ -115,7 +116,7 @@ function runtime(remote, local = storage({ token: 'app-user' }), tab = storage()
   const context = vm.createContext({
     localStorage: local, sessionStorage: tab, navigator: { onLine: true },
     historySessionGeneration: 1, conversations: [], currentId: null,
-    AbortSignal, HistorySync, HistoryVault, HistoryConflict, uiText: text => text, PROFILE_META_ID: '__xixi_user_profile__',
+    historyHasTurnMessage, AbortSignal, HistorySync, HistoryVault, HistoryConflict, uiText: text => text, PROFILE_META_ID: '__xixi_user_profile__',
     Date: { now: () => now }, Math: { min: Math.min, random: () => 0, round: Math.round },
     setTimeout: (callback, wait) => { timers.set(++timerId, { callback, wait }); return timerId; },
     clearTimeout: timer => timers.delete(timer),
@@ -571,4 +572,18 @@ test('a deferred pull cannot run under a new history generation', async () => {
   context.navigator.onLine = true;
   assert.equal(context.pendingTurnRefresh('user', 'c'), undefined);
   assert.deepEqual(remote.databaseTokens, []);
+});
+
+test('only an acknowledged completed turn can bridge a delayed history snapshot', async () => {
+  const { context } = runtime(server());
+  const chat = conversation('浙江的');
+  const turn = { requestId: 'r1', accepted: true };
+  await context.refreshTurnHistory('user', chat.id, turn);
+  assert.equal(context.confirmedReply('user', chat), null);
+  await context.refreshTurnHistory('user', chat.id, { ...turn, completed: true });
+  assert.equal(context.confirmedReply('user', chat), 'assistant-r1');
+  assert.equal(context.confirmedReply('other', chat), null);
+  assert.equal(context.confirmedReply('user', { id: 'other' }), null);
+  chat.history.push({ id: 'assistant-r1', role: 'assistant' }, { id: 'newer', role: 'user' });
+  assert.equal(context.confirmedReply('user', chat), null);
 });

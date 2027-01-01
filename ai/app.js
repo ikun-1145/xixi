@@ -2791,7 +2791,7 @@ async function deliverManagedDeletes(sync) {
   if (failure) throw failure;
 }
 
-async function syncFromCloudForUser(userId) {
+async function syncFromCloudForUser(userId, pullOnly = false) {
   let sync;
   try {
     sync = getHistorySync(userId);
@@ -2832,6 +2832,7 @@ async function syncFromCloudForUser(userId) {
       if (sync.isCurrent()) apply();
     });
     if (!sync.isCurrent()) return;
+    if (pullOnly) return !failure;
     try { await sync.enqueue(() => deliverManagedDeletes(sync)); }
     catch (error) { failure ||= error; }
     try {
@@ -2846,7 +2847,6 @@ async function syncFromCloudForUser(userId) {
     await retryDeletedContexts(sync);
     if (failure) throw failure;
     if (sync.isCurrent()) resetHistoryRetry();
-    return sync.isCurrent();
   } catch (error) {
     if (sync ? sync.isCurrent() : getCurrentUserId() === userId) {
       logHistoryFailure("retry", error);
@@ -2865,7 +2865,7 @@ async function syncFromCloud() {
   const promise = syncFromCloudForUser(userId);
   cloudSyncRequest = { userId, promise, generation };
   try {
-    return await promise;
+    await promise;
   } finally {
     if (cloudSyncRequest?.promise === promise) {
       cloudSyncRequest = null;
@@ -2879,22 +2879,28 @@ async function syncFromCloud() {
 // A pull already in progress can predate the assistant commit. Do not let
 // the next send build parent_id from that snapshot or a still-busy record.
 const turnRefreshes = new Map();
-function refreshTurnHistory(userId, id) {
+function refreshTurnHistory(userId, id, turn) {
   const generation = historySessionGeneration;
-  const previous = cloudSyncRequest;
   const key = conversationIdKey(id);
-  const entry = { userId, generation, promise: null };
+  // The Worker emits DONE only after committing assistant-<requestId>.
+  // A failed unrelated outbox write must not invalidate this receipt.
+  const replyId = turn?.completed && turn.accepted && turn.requestId ? 'assistant-' + turn.requestId : null;
+  const entry = { userId, generation, replyId, promise: null };
   turnRefreshes.set(key, entry);
   entry.promise = (async () => {
-    if (previous?.userId === userId && previous.generation === generation) await previous.promise;
+    if (navigator.onLine === false) return false;
     if (generation !== historySessionGeneration || userId !== getCurrentUserId()) return false;
-    return Boolean(await syncFromCloud());
+    // The per-user queue orders this read behind any already-started pull.
+    return Boolean(await syncFromCloudForUser(userId, true));
   })().then(ok => {
     if (turnRefreshes.get(key) === entry) {
-      if (ok || generation !== historySessionGeneration) turnRefreshes.delete(key);
+      const current = conversations.find(row => conversationIdKey(row.id) === key);
+      if (generation !== historySessionGeneration || (replyId ? historyHasTurnMessage(current, replyId) : ok)) {
+        turnRefreshes.delete(key);
+      }
       else entry.promise = null; // Retry the read, never replay the message.
     }
-    return ok;
+    return ok || Boolean(replyId);
   });
   return entry.promise;
 }
@@ -2902,8 +2908,16 @@ function refreshTurnHistory(userId, id) {
 function pendingTurnRefresh(userId, id) {
   const pending = turnRefreshes.get(conversationIdKey(id));
   if (pending?.userId === userId && pending.generation === historySessionGeneration) {
+    if (pending.replyId) return pending.promise ?? Promise.resolve(true);
     return pending.promise ?? refreshTurnHistory(userId, id);
   }
+}
+
+function confirmedReply(userId, conversation) {
+  const pending = turnRefreshes.get(conversationIdKey(conversation.id));
+  if (pending?.userId !== userId || pending.generation !== historySessionGeneration ||
+      !pending.replyId || historyHasTurnMessage(conversation, pending.replyId)) return null;
+  return pending.replyId;
 }
 
 function scheduleHistorySync(userId) {
@@ -3908,7 +3922,7 @@ function addCanonicalRegenerateButton(conversation) {
     finally {
       requestCoordinator.finish(context);
       if (getCurrentUserId() === owner && context.sessionGeneration === sessionGeneration) {
-        refreshTurnHistory(owner, conversation.id);
+        refreshTurnHistory(owner, conversation.id, turn);
         updateRequestUiState();
         if ((!turn.accepted || context.status === "aborted" || requestErrorsByConversation.has(key)) &&
             currentId === conversation.id) loadChat(conversation.id, { preserveSidebar: true });
@@ -4468,6 +4482,7 @@ async function runDeepSeekRequest(requestContext) {
       const follow = isNearBottom();
       if (!fullText.trim()) fullText = eventSummary ?? fullText;
       if (serverTurn) {
+        serverTurn.completed = true;
         renderCompletedDeepSeekResponse(requestContext, fullText, reasoning);
         renderRequestFurryCard(requestContext);
         if (follow && isRequestVisible(requestContext)) chat.scrollTop = chat.scrollHeight;
@@ -4747,6 +4762,8 @@ async function send() {
       let turn = conversationTurn(sendingConversation, { id: requestContext.requestId, model: selectedModel.modelName,
         message: { content: visionPrompt }, hasAttachments: Boolean(visionImages.length) });
       if (!turn) return;
+      const replyId = confirmedReply(verifiedUserId, sendingConversation);
+      if (replyId) turn.wire.parent_id = replyId;
       const previousFiles = restoredTurnDrafts.get(previous?.requestId);
       const sameFiles = previous?.hasAttachments
         ? previousFiles?.length === files.length && files.every((file, index) => file === previousFiles[index])
@@ -4755,6 +4772,7 @@ async function send() {
         turn = conversationTurn(sendingConversation, { id: previous.requestId, model: selectedModel.modelName,
           message: { content: visionPrompt }, hasAttachments: Boolean(visionImages.length) });
       }
+      if (replyId) turn.wire.parent_id = replyId;
       turn.draft = { text };
       turn.autoTitle = !sendingConversation.title || sendingConversation.title === "新对话";
       requestContext.turn = turn;
@@ -4870,8 +4888,8 @@ async function send() {
        (requestContext.turn && !requestContext.turn.accepted))
     );
     requestCoordinator.finish(requestContext);
-    if (requestContext.turn) refreshTurnHistory(verifiedUserId, originalId);
-    else if (!isTemporaryChat(originalId)) scheduleHistorySync(verifiedUserId);
+    if (requestContext.turn) refreshTurnHistory(verifiedUserId, originalId, requestContext.turn);
+    if (!isTemporaryChat(originalId)) scheduleHistorySync(verifiedUserId);
     updateRequestUiState();
     if (consumedDraft && requestContext.turn && !requestContext.turn.accepted &&
         !deletedConversationIds.has(scope) && conversations.some(item => item.id === originalId)) {

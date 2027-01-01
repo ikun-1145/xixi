@@ -197,7 +197,7 @@ test('verified user A restores only A conversations even when B cache and data r
 });
 
 test('cloud refresh captures the verified user, coalesces requests, and rejects stale responses', () => {
-  assert.match(aiApp, /async function syncFromCloudForUser\(userId\)/);
+  assert.match(aiApp, /async function syncFromCloudForUser\(userId, pullOnly = false\)/);
   assert.match(aiApp, /async function syncFromCloud\(\) \{\s*const userId = getCurrentUserId\(\)/);
   assert.match(aiApp, /if \(getCurrentUserId\(\) !== userId\) return;/);
   assert.match(aiApp, /\.eq\("user_id", userId\)/);
