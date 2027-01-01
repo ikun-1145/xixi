@@ -514,3 +514,61 @@ test('branch recovery keeps the same operation and target across an uncertain re
     source.history_branches[0]);
   assert.deepEqual(remote.operations, []);
 });
+
+test('a follow-up waits for a post-commit pull even when an older pull was active', async () => {
+  const remote = server(), { context } = runtime(remote);
+  const canonical = { ...conversation('宁波的'), authority: true };
+  remote.rows = [canonical];
+  remote.cursor++;
+  await context.syncFromCloud();
+  const sync = context.getHistorySync('user');
+  const read = sync.read.bind(sync);
+  let release, started;
+  const barrier = new Promise(resolve => { started = resolve; });
+  sync.read = async cursor => {
+    const result = await read(cursor);
+    sync.read = read;
+    await new Promise(resolve => { release = resolve; started(); });
+    return result;
+  };
+  const old = context.syncFromCloud();
+  await barrier;
+  canonical.history.push({ id: 'assistant-current', role: 'assistant', content: '宁波一场' });
+  remote.cursor++;
+  context.refreshTurnHistory('user', canonical.id);
+  const waiting = context.pendingTurnRefresh('user', canonical.id);
+  assert.ok(waiting);
+  assert.equal(context.pendingTurnRefresh('other', canonical.id), undefined);
+  assert.equal(context.pendingTurnRefresh('user', 'other'), undefined);
+  release();
+  await old;
+  await waiting;
+  assert.equal(context.conversations[0].history.at(-1).id, 'assistant-current');
+  assert.equal(context.pendingTurnRefresh('user', canonical.id), undefined);
+  assert.deepEqual(remote.operations, []);
+});
+
+test('a failed post-turn pull blocks stale sends until a successful read, never replaying a turn', async () => {
+  const remote = server(), { context } = runtime(remote);
+  const record = { ...conversation('宁波的'), authority: true };
+  remote.rows = [record];
+  remote.cursor++;
+  context.navigator.onLine = false;
+  assert.equal(await context.refreshTurnHistory('user', record.id), false);
+  assert.equal(await context.pendingTurnRefresh('user', record.id), false);
+  context.navigator.onLine = true;
+  assert.equal(await context.pendingTurnRefresh('user', record.id), true);
+  assert.equal(context.pendingTurnRefresh('user', record.id), undefined);
+  assert.equal(context.conversations[0].id, record.id);
+  assert.deepEqual(remote.operations, []);
+});
+
+test('a deferred pull cannot run under a new history generation', async () => {
+  const remote = server(), { context } = runtime(remote);
+  context.navigator.onLine = false;
+  await context.refreshTurnHistory('user', 'c');
+  context.historySessionGeneration++;
+  context.navigator.onLine = true;
+  assert.equal(context.pendingTurnRefresh('user', 'c'), undefined);
+  assert.deepEqual(remote.databaseTokens, []);
+});

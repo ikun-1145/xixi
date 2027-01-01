@@ -2846,6 +2846,7 @@ async function syncFromCloudForUser(userId) {
     await retryDeletedContexts(sync);
     if (failure) throw failure;
     if (sync.isCurrent()) resetHistoryRetry();
+    return sync.isCurrent();
   } catch (error) {
     if (sync ? sync.isCurrent() : getCurrentUserId() === userId) {
       logHistoryFailure("retry", error);
@@ -2864,7 +2865,7 @@ async function syncFromCloud() {
   const promise = syncFromCloudForUser(userId);
   cloudSyncRequest = { userId, promise, generation };
   try {
-    await promise;
+    return await promise;
   } finally {
     if (cloudSyncRequest?.promise === promise) {
       cloudSyncRequest = null;
@@ -2872,6 +2873,36 @@ async function syncFromCloud() {
         scheduleHistorySync(userId);
       }
     }
+  }
+}
+
+// A pull already in progress can predate the assistant commit. Do not let
+// the next send build parent_id from that snapshot or a still-busy record.
+const turnRefreshes = new Map();
+function refreshTurnHistory(userId, id) {
+  const generation = historySessionGeneration;
+  const previous = cloudSyncRequest;
+  const key = conversationIdKey(id);
+  const entry = { userId, generation, promise: null };
+  turnRefreshes.set(key, entry);
+  entry.promise = (async () => {
+    if (previous?.userId === userId && previous.generation === generation) await previous.promise;
+    if (generation !== historySessionGeneration || userId !== getCurrentUserId()) return false;
+    return Boolean(await syncFromCloud());
+  })().then(ok => {
+    if (turnRefreshes.get(key) === entry) {
+      if (ok || generation !== historySessionGeneration) turnRefreshes.delete(key);
+      else entry.promise = null; // Retry the read, never replay the message.
+    }
+    return ok;
+  });
+  return entry.promise;
+}
+
+function pendingTurnRefresh(userId, id) {
+  const pending = turnRefreshes.get(conversationIdKey(id));
+  if (pending?.userId === userId && pending.generation === historySessionGeneration) {
+    return pending.promise ?? refreshTurnHistory(userId, id);
   }
 }
 
@@ -3877,7 +3908,7 @@ function addCanonicalRegenerateButton(conversation) {
     finally {
       requestCoordinator.finish(context);
       if (getCurrentUserId() === owner && context.sessionGeneration === sessionGeneration) {
-        scheduleHistorySync(owner);
+        refreshTurnHistory(owner, conversation.id);
         updateRequestUiState();
         if ((!turn.accepted || context.status === "aborted" || requestErrorsByConversation.has(key)) &&
             currentId === conversation.id) loadChat(conversation.id, { preserveSidebar: true });
@@ -4546,6 +4577,16 @@ async function send() {
   const isCurrent = () => generation === sessionGeneration && ownerAtClick === getCurrentUserId();
   if (!(await requireLoginForAction()) || !ownerAtClick || !isCurrent()) return;
 
+  const pendingRefresh = pendingTurnRefresh(ownerAtClick, originalId);
+  if (pendingRefresh) {
+    const synced = await pendingRefresh;
+    if (!isCurrent() || currentId !== originalId || input.value !== composerDraft ||
+        attachments.length !== pendingFiles.length || attachments.some((file, i) => file !== pendingFiles[i])) return;
+    if (!synced) {
+      showToast(uiText("恢复失败，请稍后重试"));
+      return;
+    }
+  }
   let sendingConversation = conversations.find(row => row.id === originalId);
   if (!sendingConversation || sendingConversation.recoveryReadOnly) return;
   if (isConversationDeleting(sendingConversation)) {
@@ -4829,7 +4870,8 @@ async function send() {
        (requestContext.turn && !requestContext.turn.accepted))
     );
     requestCoordinator.finish(requestContext);
-    if (!isTemporaryChat(originalId)) scheduleHistorySync(verifiedUserId);
+    if (requestContext.turn) refreshTurnHistory(verifiedUserId, originalId);
+    else if (!isTemporaryChat(originalId)) scheduleHistorySync(verifiedUserId);
     updateRequestUiState();
     if (consumedDraft && requestContext.turn && !requestContext.turn.accepted &&
         !deletedConversationIds.has(scope) && conversations.some(item => item.id === originalId)) {
