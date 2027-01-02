@@ -11,6 +11,8 @@
 <link rel="preload" as="script" href="ai/database-token-client.js">
 <link rel="preload" as="script" href="ai/login-ban-status.js">
 <link rel="preload" as="script" href="p/js/phone-auth.js?v=20261212-web-session">
+<link rel="stylesheet" href="p/client-login.css">
+<script src="p/js/client-login.js" data-enabled="false"></script>
 <script src="p/js/web-session.js?v=5"></script>
 <script src="p/js/web-devices.js?v=2"></script>
 <link rel="stylesheet" href="p/css/web-devices.css?v=1">
@@ -830,6 +832,9 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
           banStatus = await window.SunlandLoginBanStatus.check({
             appToken: data.token,
             userId: loginUser.id,
+            ...(attempt.clientLogin ? {
+              fetchImpl: (url,init) => fetch(url,{...init,signal:AbortSignal.timeout(12000)}),
+            } : {}),
           });
         } catch (statusError) {
           console.error("账号状态检查失败:", statusError);
@@ -1185,7 +1190,23 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
       showStep('identity'); identity.focus();
     }
 
+    const clientEnabled = document.querySelector('script[src="p/js/client-login.js"]')?.dataset.enabled === 'true';
+    let stopClient;
+    if (clientEnabled) document.addEventListener('DOMContentLoaded', () => {
+      stopClient = window.mountClientLogin?.({
+        modal, agree:agreeCheck,
+        start() {
+          if (loginPending || phonePending) return null;
+          loginGeneration++;
+          return {...captureLogin(),clientLogin:true};
+        },
+        current:currentLogin, finish:(data,attempt) => completeLogin(data,'',attempt),
+        invalidate:() => { loginGeneration++; },
+      });
+    }, { once:true });
+
     function closeModal() {
+      if (stopClient) stopClient();
       cancelLogin();
       document.body.style.overflow = "";
       location.href = "index.html";
