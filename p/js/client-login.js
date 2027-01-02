@@ -14,6 +14,10 @@
     let t = labels[window.SiteI18n?.getLanguage()] || labels.zh;
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const loading = {zh:'正在加载…','zh-Hant':'正在載入…',en:'Loading…',ja:'読み込み中…',ko:'불러오는 중…',es:'Cargando…'};
+    const loadingText = () => loading[window.SiteI18n?.getLanguage()] || loading.zh;
     const el = (tag,text) => {
       const node = document.createElement(tag);
       if (tag === 'button') node.type = 'button';
@@ -66,7 +70,7 @@
     }
     function end(index) {
       stop(index !== 6);
-      status.textContent = t[index];
+      status.textContent = index === 'frequency' ? window.SunlandWebDevices.text('frequency') : t[index];
       retry.hidden = index === 6;
       back.disabled = index === 6;
     }
@@ -80,7 +84,11 @@
           headers:{...f.options.headers,'Content-Type':'application/json'},signal:controller.signal,
           body:JSON.stringify({action,id:f.id,proof:f.proof,known:f.known})});
         const data = await response.json();
-        if (!response.ok) throw Object.assign(new Error(),{index:data.error === 'DEVICE_LIMIT'?17:11});
+        if (!response.ok) {
+          const index = data.error === 'DEVICE_FREQUENCY' && window.SunlandWebDevices ? 'frequency'
+            : data.error === 'DEVICE_LIMIT' ? 17 : response.status >= 500 ? 10 : 11;
+          throw Object.assign(new Error(),{index});
+        }
         return data;
       } finally { clearTimeout(timeout); }
     }
@@ -97,10 +105,14 @@
         status.textContent = t[mobile?15:3];
         if (mobile) {
           const open = el('a',t[14]), alternate = el('a',t[18]), download = el('a',t[16]);
-          open.href = f.link;
-          open.target = download.target = '_blank';
-          open.rel = download.rel = 'noopener noreferrer';
-          alternate.href = 'sunland://client-login#'+f.id;
+          // Safari keeps same-domain HTTPS links in the browser. Use the app's
+          // registered scheme for iOS and leave HTTPS available as a fallback.
+          const scheme = 'sunland://client-login#'+f.id;
+          const https = ios ? alternate : open;
+          https.href = f.link;
+          https.target = download.target = '_blank';
+          https.rel = download.rel = 'noopener noreferrer';
+          (ios ? open : alternate).href = scheme;
           download.href = 'https://sunland.dev/download.html';
           links.replaceChildren(open,alternate,download);
         } else {
@@ -124,18 +136,20 @@
       tick();
     }
     async function watch(f) {
-      if (f.running || document.hidden || !active(f)) return;
+      if (f.running || f.claiming || document.hidden || !active(f)) return;
+      const epoch = f.watchEpoch;
+      const watching = () => epoch === f.watchEpoch && active(f) && !document.hidden;
       f.running = true;
       try {
-        while (active(f) && !document.hidden) {
+        while (watching()) {
           let data;
           try { data = await send(f,'watch'); }
           catch (error) {
-            if (!active(f) || document.hidden) return;
+            if (!watching()) return;
             if (!error.index && !f.retried) { f.retried=true; continue; }
             throw error;
           }
-          if (!active(f)) return;
+          if (!watching()) return;
           f.retried = false;
           if (data.state !== 'approved') { show(f,data); continue; }
           if (document.hidden) return;
@@ -158,16 +172,17 @@
         if (flow === f && !active(f)) end(7);
       } catch (error) { if (flow === f) end(error.index || 10); }
       finally {
+        if (epoch !== f.watchEpoch) return;
         f.running = false;
         if (flow === f && !active(f)) end(7);
       }
     }
     async function begin() {
       if ((mobile && !agree.checked) || flow) return;
-      const f = flow = {};
+      const f = flow = {watchEpoch:0};
       launch.hidden = retry.hidden = true;
       agreement.hidden = mobile;
-      status.textContent = t[2];
+      status.textContent = mobile ? loadingText() : t[2];
       try {
         f.proof = Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
         f.options = await window.SunlandWebSession.loginOptions();
@@ -179,6 +194,10 @@
         if (!/^[a-f0-9]{64}$/.test(f.id) || f.link !== 'https://sunland.dev/client-login#'+f.id ||
             !f.image?.startsWith('data:image/gif;base64,')) return end(11);
         show(f,data);
+        // Try once per explicit login action. Never relaunch on watch or resume.
+        if (ios && active(f) && !document.hidden && f.known === 'waiting') {
+          links.firstElementChild.click();
+        }
         watch(f);
       } catch (error) { if (flow === f) end(error.index || 10); }
     }
@@ -188,6 +207,7 @@
         const i = t.indexOf(node.textContent);
         if (i >= 0) node.textContent = next[i];
       }
+      if (mobile && flow && !flow.id) status.textContent = loadingText();
       t = next;
       labelEntry();
       image.alt = t[1];
@@ -227,8 +247,13 @@
     };
     document.addEventListener('visibilitychange',()=>{
       if (!flow?.id || flow.claiming) return;
-      if (document.hidden) flow.controller?.abort();
-      else watch(flow);
+      if (document.hidden) {
+        // A suspended WebKit fetch may complete after the tab becomes visible.
+        // Drop that result and read authoritative state on return.
+        flow.watchEpoch++;
+        flow.running = false;
+        flow.controller?.abort();
+      } else watch(flow);
     });
     window.addEventListener('storage',()=>{
       if (flow && !active(flow)) end(7);
