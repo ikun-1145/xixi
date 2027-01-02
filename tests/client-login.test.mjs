@@ -10,7 +10,7 @@ async function fixture(t, {mobile=false,lang='zh',enabled=true}={}) {
   const w = dom.window, d=w.document;
   t.after(()=>w.close());
   if (mobile) Object.defineProperty(w.navigator,'userAgent',{value:'iPhone'});
-  if (enabled) d.querySelector('[data-enabled]').dataset.enabled = 'true';
+  if (!enabled) d.querySelector('[data-enabled]').dataset.enabled = 'false';
   w.SiteI18n={getLanguage:()=>lang};
   w.initGeetest4=()=>{};
   w.SunlandWebSession={loginOptions:async()=>({headers:{'X-Sunland-Device':'fixture'}}),serialize:fn=>fn(),issued:()=>true};

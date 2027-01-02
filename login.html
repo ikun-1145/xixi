@@ -12,7 +12,7 @@
 <link rel="preload" as="script" href="ai/login-ban-status.js">
 <link rel="preload" as="script" href="p/js/phone-auth.js?v=20261212-web-session">
 <link rel="stylesheet" href="p/client-login.css">
-<script src="p/js/client-login.js" data-enabled="false"></script>
+<script src="p/js/client-login.js?v=325581e" data-enabled="true"></script>
 <script src="p/js/web-session.js?v=5"></script>
 <script src="p/js/web-devices.js?v=2"></script>
 <link rel="stylesheet" href="p/css/web-devices.css?v=1">
@@ -1190,7 +1190,7 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
       showStep('identity'); identity.focus();
     }
 
-    const clientEnabled = location.hash === '#client-login-preview' || document.querySelector('script[src="p/js/client-login.js"]')?.dataset.enabled === 'true';
+    const clientEnabled = document.querySelector('script[data-enabled][src^="p/js/client-login.js"]')?.dataset.enabled === 'true';
     let stopClient;
     if (clientEnabled) document.addEventListener('DOMContentLoaded', () => {
       stopClient = window.mountClientLogin?.({
