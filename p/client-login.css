@@ -1,10 +1,27 @@
 .modal-content.client-active > :not(.client-panel,.brand,.title,.close),
 .client-panel [hidden], .client-panel[hidden] { display:none !important }
 .client-providers,.client-panel { margin-top:16px; text-align:center; font-size:14px; color:var(--frost-text) }
-.client-providers { border-top:1px solid var(--frost-line); padding-top:15px; display:flex; flex-wrap:wrap; justify-content:center; gap:10px }
-.client-providers span { flex-basis:100% }
-.client-providers button,.client-panel button,.client-panel div a { color:inherit; background:transparent; border:none; padding:0 10px; min-height:44px; cursor:pointer; font:inherit }
-.client-providers img { width:44px; height:44px; border-radius:12px; display:block }
+.client-providers {
+  margin-top:2px; display:flex; flex-wrap:wrap; justify-content:center; gap:10px 16px;
+  color:var(--frost-muted); font-size:12px; line-height:1.4;
+}
+.client-providers > span { display:flex; align-items:center; flex-basis:100%; gap:12px }
+.client-providers > span::before,.client-providers > span::after {
+  content:""; height:1px; flex:1; background:var(--frost-line);
+}
+.client-providers button {
+  display:grid; justify-items:center; gap:5px; padding:0 4px; border:0;
+  background:transparent; color:inherit; font:inherit; cursor:pointer;
+}
+.client-phone {
+  width:44px; height:44px; border-radius:12px; display:grid; place-items:center;
+  background:var(--frost-tint); color:var(--frost-brand);
+}
+.client-phone::before,.client-phone::after { content:""; grid-area:1/1 }
+.client-phone::before { box-sizing:border-box; width:14px; height:22px; border:1.75px solid; border-radius:4px }
+.client-phone::after { width:5px; height:2px; border-radius:2px; background:currentColor; transform:translateY(7px) }
+.client-providers button:is(:hover,:focus-visible) .client-phone { background:var(--frost-hover) }
+.client-panel button,.client-panel div a { color:inherit; background:transparent; border:none; padding:0 10px; min-height:44px; cursor:pointer; font:inherit }
 .client-panel > img { width:min(236px,100%); height:auto; border-radius:12px; image-rendering:pixelated; margin:12px auto }
 .client-panel p { line-height:1.55; margin:10px 0 }
 .client-panel button,.client-panel div a { display:block; width:100%; line-height:1.4; padding:12px; box-sizing:border-box; border-radius:16px }
