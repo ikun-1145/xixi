@@ -1190,7 +1190,7 @@ body > [class*="geetest_"] { z-index: 100000 !important; }
       showStep('identity'); identity.focus();
     }
 
-    const clientEnabled = document.querySelector('script[src="p/js/client-login.js"]')?.dataset.enabled === 'true';
+    const clientEnabled = location.hash === '#client-login-preview' || document.querySelector('script[src="p/js/client-login.js"]')?.dataset.enabled === 'true';
     let stopClient;
     if (clientEnabled) document.addEventListener('DOMContentLoaded', () => {
       stopClient = window.mountClientLogin?.({
