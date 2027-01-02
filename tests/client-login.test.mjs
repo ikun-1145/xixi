@@ -15,7 +15,13 @@ async function fixture(t, {mobile=false,lang='zh',enabled=true}={}) {
   w.initGeetest4=()=>{};
   w.SunlandWebSession={loginOptions:async()=>({headers:{'X-Sunland-Device':'fixture'}}),serialize:fn=>fn(),issued:()=>true};
   w.SunlandLoginBanStatus={check:async()=>({isBanned:false})};
-  const calls=[];
+  const calls=[], launches=[];
+  d.addEventListener('click',event=>{
+    if (event.target.protocol === 'sunland:') {
+      event.preventDefault();
+      launches.push(event.target.href);
+    }
+  });
   let next;
   const id='b'.repeat(64);
   w.fetch=async (_,init)=>{
@@ -35,10 +41,11 @@ async function fixture(t, {mobile=false,lang='zh',enabled=true}={}) {
   assert.equal(calls.length,0);
   d.querySelector('#agreeCheck').click();
   d.querySelector('.client-panel button').click();
+  if (mobile && lang==='zh') assert.equal(d.querySelector('.client-panel p').textContent,'正在加载…');
   await flush();
   assert.equal(calls[0].action,'create');
   assert.equal(calls[0].proof.length,64);
-  return {w,d,calls,update:async state=>{next(state);await flush();}};
+  return {w,d,calls,launches,update:async state=>{next(state);await flush();}};
 }
 
 test('closed rollout does not show provider',t=>fixture(t,{enabled:false}));
@@ -76,4 +83,21 @@ test('mobile links, explicit download, back cancels and restores email form',asy
   assert.equal(calls.at(-1).action,'cancel');
   assert.equal(d.querySelector('.client-panel').hidden,true);
   assert.ok(d.querySelector('.modal-content > .agree'));
+});
+
+test('iOS opens once, then resumes approval even when the suspended watch never settles',async t=>{
+  const {w,d,calls,launches,update}=await fixture(t,{mobile:true});
+  const primary=d.querySelector('.client-panel div a');
+  assert.equal(primary.protocol,'sunland:');
+  assert.deepEqual(launches,[primary.href]);
+  let hidden=true;
+  Object.defineProperty(d,'hidden',{get:()=>hidden});
+  d.dispatchEvent(new w.Event('visibilitychange'));
+  hidden=false;
+  d.dispatchEvent(new w.Event('visibilitychange'));
+  assert.equal(calls.filter(c=>c.action==='watch').length,2);
+  await update('approved');
+  assert.equal(calls.filter(c=>c.action==='claim').length,1);
+  assert.equal(w.localStorage.getItem('token'),'fixture');
+  assert.equal(launches.length,1);
 });
