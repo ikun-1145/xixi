@@ -24,10 +24,17 @@
     providers.className = 'client-providers';
     panel.className = 'client-panel';
     for (const node of [providers,panel]) node.dataset.siteI18nIgnore = '';
-    const entry = el('button'), icon = el('img');
-    entry.title = icon.alt = t[1];
-    icon.src = 'p/branding/client-login.png';
-    entry.append(icon);
+    const entry = el('button'), icon = el('span'), caption = el('span');
+    const names = {zh:'霜蓝 AI','zh-Hant':'霜藍 AI',ja:'霜藍 AI',ko:'선랜드 AI'};
+    const labelEntry = () => {
+      entry.title = t[1];
+      entry.setAttribute('aria-label',t[1]);
+      caption.textContent = names[window.SiteI18n?.getLanguage() || 'zh'] || 'Sunland AI';
+    };
+    icon.className = 'client-phone';
+    icon.setAttribute('aria-hidden','true');
+    labelEntry();
+    entry.append(icon,caption);
     providers.append(el('span',t[0]),entry);
     const status = el('p'), image = el('img'), clock = el('div'), links = el('div');
     status.setAttribute('role','status');
@@ -174,7 +181,8 @@
         if (i >= 0) node.textContent = next[i];
       }
       t = next;
-      entry.title = icon.alt = image.alt = t[1];
+      labelEntry();
+      image.alt = t[1];
     });
     entry.onclick = () => {
       attempt = start();
