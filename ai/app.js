@@ -2228,6 +2228,10 @@ async function checkLogin(options = {}) {
           clearVerifiedSession();
           state.generation = credentialGeneration;
           state.token = null;
+          if (resolution.reason === "invalid-token" && resolution.status === 401 && isSessionStateCurrent(state)) {
+            location.replace("login.html?return=ai.html");
+            return;
+          }
           await sunlandDiagnosticsRuntime.initialize();
           if (!isSessionStateCurrent(state)) return;
           currentProfile = null;

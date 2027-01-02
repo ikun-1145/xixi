@@ -48,6 +48,7 @@ function harness(initialToken = tokenFor('A'), values = new Map()) {
     requestCoordinator: { requests: new Map(), abort: noop, finish: noop },
     chatInner: { replaceChildren: () => effects.push('clear-chat'), style: {} },
     input: { value: '' }, deepMode: false,
+    location: { replace: url => effects.push(url) },
     window: { addEventListener: (event, handler) => listeners.set(event, handler) },
     document: { getElementById: () => null },
     stopAccountBanRealtime: noop, updateDeepButton: noop, updateRequestUiState: noop,
@@ -134,6 +135,16 @@ test('logout in another tab revokes pending refresh and cannot be undone', async
   assert.deepEqual(app.effects, []);
 });
 
+test('remote revocation opens login from background recovery without a toast', async () => {
+  const app = harness();
+  const pending = app.context.checkLogin({ background: true });
+  app.refreshes[0].resolve(Response.json({ error: 'SESSION_INVALID' }, { status: 401 }));
+  await pending;
+  assert.equal(app.values.has('token'), false);
+  assert.ok(app.effects.includes('login.html?return=ai.html'));
+  assert.ok(!app.effects.includes('toast'));
+});
+
 test('only a confirmed account ban shows the overlay during Web session recovery', async () => {
   for (const [status, error, banned] of [
     [403, 'ACCOUNT_BANNED', true],
@@ -146,7 +157,8 @@ test('only a confirmed account ban shows the overlay during Web session recovery
     await pending;
     assert.equal(app.values.has('token'), false);
     assert.equal(app.effects.includes('ban-overlay'), banned);
-    assert.equal(app.effects.includes('toast'), !banned);
+    assert.equal(app.effects.includes('toast'), !banned && status !== 401);
+    assert.equal(app.effects.includes('login.html?return=ai.html'), status === 401);
   }
 });
 
